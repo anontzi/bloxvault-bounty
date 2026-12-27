@@ -280,3 +280,91 @@ test('a close with an amount in it: refused', async () => {
 // ---- helpers that read an order back ----
 const decodeAll = o => decodeOrder(o)
 const decodeDest = o => decodeOrder(o).destination
+
+// ---- More attempts (audit, round 2) ----
+
+/** Both instructions for any bytes, even ones the SDK would refuse to read: the wallet signs whatever it is given. */
+const raw = (o, mlSig, dest) => [
+  ed25519Ix({ walletPublicKey: wallet.publicKey, walletSignature: signWallet(o, wallet.secret), message: walletMessage(o) }),
+  executeIx({ program, executor, vault, destination: dest, order: o, signature: mlSig }),
+]
+
+test('a wallet check that claims two signatures: refused', async () => {
+  const o = order({ destination: await newDest() })
+  const [ed, ex] = both(o)
+  const d = new Uint8Array(ed.data); d[0] = 2
+  assert.equal((await send(executor, [{ ...ed, data: d }, ex])).ok, false)
+})
+
+test('a wallet check whose signature is taken from another instruction: refused', async () => {
+  const o = order({ destination: await newDest() })
+  const [ed, ex] = both(o)
+  const d = new Uint8Array(ed.data); new DataView(d.buffer).setUint16(2 + 2 * 1, 1, true)
+  assert.equal((await send(executor, [{ ...ed, data: d }, ex])).ok, false)
+})
+
+test('an unknown kind or a wrong domain: refused', async () => {
+  for (const kind of [0, 3, 255]) refused(await send(executor, both(order({ destination: await newDest(), kind }))), 'UnknownKind')
+  const d = await newDest(), o = order({ destination: d }); o[0] ^= 1
+  refused(await send(executor, raw(o, signOrder(o, mldsa.secretKey), d)), 'WrongDomain')
+})
+
+test('a send may leave exactly the rent, not one lamport less', async () => {
+  const ml = newKey(new Uint8Array(32).fill(51))
+  const v = await makeVault(ml, wallet, 0n)
+  const rent = svm.getBalance(v.vault)
+  svm.airdrop(v.vault, lamports(SOL / 10n))
+  const mk = (n, amount) => encodeOrder({ network: NETWORK.devnet, program, vault: v.vault, number: n, expires: now() + 600n, kind: KIND.send, destination: executor.address, amount, fee: 0n })
+  const extra = svm.getBalance(v.vault) - rent
+  refused(await send(executor, both(mk(0n, extra + 1n), ml)), 'NotEnoughFunds')
+  assert.ok((await send(executor, both(mk(0n, extra), ml))).ok)
+  assert.equal(svm.getBalance(v.vault), rent)
+})
+
+test('SOL sent to a vault address before it exists is kept when the vault is made', async () => {
+  const ml = newKey(new Uint8Array(32).fill(52))
+  const { vault: v, bump: b } = await vaultFor(program, ml.publicKey, wallet.publicKey)
+  svm.airdrop(v, lamports(SOL / 4n))
+  const r = await send(payer, createVaultIxs({ program, payer, vault: v, bump: b, mldsaPublicKey: ml.publicKey, walletPublicKey: wallet.publicKey }))
+  assert.ok(r.ok, r.logs)
+  assert.equal(state(v).state, 'open')
+  assert.ok(svm.getBalance(v) >= SOL / 4n)
+})
+
+test('close, then make the vault again and replay an old order in the same transaction: refused', async () => {
+  const ml = newKey(new Uint8Array(32).fill(53))
+  const c = await makeVault(ml, wallet, SOL / 5n)
+  const dest = await newDest()
+  const mk = (n, over = {}) => encodeOrder({ network: NETWORK.devnet, program, vault: c.vault, number: n, expires: now() + 600n, kind: KIND.send, destination: dest, amount: SOL / 100n, fee: FEE, ...over })
+  const old = mk(0n)
+  assert.ok((await send(executor, both(old, ml))).ok)
+  const close = both(mk(1n, { kind: KIND.close, amount: 0n }), ml)
+  const remake = createVaultIxs({ program, payer: executor, vault: c.vault, bump: c.bump, mldsaPublicKey: ml.publicKey, walletPublicKey: wallet.publicKey })
+  const r = await send(executor, [...close, ...remake, ...both(old, ml)])
+  assert.equal(r.ok, false)
+  assert.equal(r.code, ERR.WrongOrderNumber, r.logs)
+})
+
+test('fuzz: 40 random changes to a signed order, each signed again with the public wallet key, all refused and nothing moves', async () => {
+  const dest = await newDest()
+  const o = order({ destination: dest })
+  const mlSig = signOrder(o, mldsa.secretKey)
+  const before = svm.getBalance(vault)
+  let seed = 7
+  const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+  for (let i = 0; i < 40; i++) {
+    const m = new Uint8Array(o); const at = rnd(142); m[at] ^= 1 + rnd(255)
+    const r = await send(executor, raw(m, mlSig, dest))
+    assert.equal(r.ok, false, `byte ${at} changed and it ran`)
+  }
+  assert.ok(svm.getBalance(vault) <= before && before - svm.getBalance(vault) < 1n, 'the vault lost nothing')
+})
+
+test('a close of a vault holding more than 1 SOL plus its rent: refused, the SOL stays', async () => {
+  const ml = newKey(new Uint8Array(32).fill(54))
+  const c = await makeVault(ml, wallet, 3n * SOL)
+  const o = encodeOrder({ network: NETWORK.devnet, program, vault: c.vault, number: 0n, expires: now() + 600n, kind: KIND.close, destination: await newDest(), amount: 0n, fee: FEE })
+  const held = svm.getBalance(c.vault)
+  refused(await send(executor, both(o, ml)), 'TooBig')
+  assert.equal(svm.getBalance(c.vault), held)
+})

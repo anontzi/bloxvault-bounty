@@ -35,3 +35,4 @@ The question it answers: is a leaked or broken wallet key enough to take the fun
 - The SDK: `sdk/index.mjs` builds orders, both signatures and the transaction.
 - The order format: [ORDER.md](ORDER.md).
 - The tests: `npm test`.
+- Our own review: [AUDIT.md](AUDIT.md).

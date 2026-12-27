@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-27 (later)
+
+- Internal review before devnet, written up in AUDIT.md. 8 more tests (33 in all): a wallet check claiming two signatures, a signature taken from another instruction, unknown kinds and a wrong domain, a send that would dip below the rent, SOL sent to a vault address before it exists, close and remake and replay in one transaction, a close above the limit, and a fuzz run of 40 random changes to a signed order each signed again with the public wallet key. All refused.
+- The order counter now uses `checked_add`.
+
 ## 2026-12-27
 
 - First version of BloxVault v2: a vault that needs two signatures for every order, the owner wallet's (Ed25519, checked
