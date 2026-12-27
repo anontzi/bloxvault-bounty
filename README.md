@@ -1,0 +1,59 @@
+# BloxVault v2 bounty
+
+A Solana vault that needs two signatures for every order: your wallet's and a post-quantum ML-DSA-44 key's.
+For the bounty we will publish the wallet's private key and let anyone try to move the funds without the second one.
+
+**Status:** program, SDK and tests done; not deployed yet. The bounty is [not open yet](BOUNTY.md).
+Not audited.
+
+## How it works
+
+You own two keys: an ordinary Solana wallet (Ed25519) and an ML-DSA-44 key (FIPS 204). Your vault's address is made
+from both, so they can never change.
+
+To send SOL, you sign an order twice:
+
+1. your **wallet** signs a short text with the order's hash (the "sign message" every wallet has), and
+2. your **ML-DSA-44 key** signs the order itself.
+
+Anyone can then bring the order on chain and pay the transaction fee. The open relay does this, and earns the fee
+written in the order. The program checks both signatures before a lamport moves. With only one of them, nothing
+moves: not with a leaked wallet key, and not with the ML-DSA-44 key alone.
+
+| | |
+|---|---|
+| Order | 142 bytes ([ORDER.md](ORDER.md)) |
+| Signatures | Ed25519 (64 bytes, via Solana's Ed25519 program) + ML-DSA-44 (2,420 bytes, in the program) |
+| Transaction | about 3,040 bytes, a v1 transaction |
+| Compute | about 276,000 units per order |
+| Vault account | 20,624 bytes, rent about 0.053 SOL, back to you when you close |
+| Orders | send SOL, close; at most 1 SOL per order |
+
+## Repo
+
+- `program/` the on-chain program (Rust, pinocchio, `solana-ml-dsa`)
+- `sdk/index.mjs` keys, vault address, orders, both signatures, instructions
+- `tests/vault.test.mjs` the orders that must run, and every attempt to cheat, against the real program in LiteSVM
+- [BOUNTY.md](BOUNTY.md) the bounty plan and rules
+- [ORDER.md](ORDER.md) the order format and checks
+- [SECURITY.md](SECURITY.md) what is and is not covered
+
+## Build and test
+
+```sh
+npm install
+npm run build          # needs the Solana platform tools (cargo build-sbf)
+npm test
+```
+
+`npm run build:mainnet` builds for mainnet (network byte 2).
+
+## v1
+
+BloxVault v1, with one ML-DSA-44 key per vault, is live on Solana mainnet and can no longer be upgraded:
+[anontzi/brainblox-openrelay](https://github.com/anontzi/brainblox-openrelay). v2 is a separate program; v1 vaults
+keep working.
+
+## License
+
+Apache-2.0
