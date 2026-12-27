@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 (verified build)
+
+- The mainnet program was upgraded to a verified build: Docker `solana-verify` build of commit `cbceca03`, 296,576 bytes, hash `9f7ea56e...d332d`. The on-chain hash matches the repo build and the verification is recorded on chain and at verify.osec.io. The source is the same as the first mainnet deploy; only the build differs (`cargo build-sbf` before, Docker now). The upgrade authority is not revoked yet.
+
 ## 2026-12-28 (mainnet)
 
 - Deployed to Solana mainnet: `B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK` (296,416 bytes, sha256 `5efbb9a6...ead5e`, matches the local mainnet build). IDL and security.txt written as program metadata. The upgrade authority is not revoked yet.

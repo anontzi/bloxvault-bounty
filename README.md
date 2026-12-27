@@ -10,7 +10,7 @@ Not audited.
 
 Solana mainnet: [`B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK`](https://explorer.solana.com/address/B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK)
 
-- Build: 296,416 bytes, `cargo build-sbf --arch v3 --features mainnet`, sha256 `5efbb9a62fbeee4b156c9a9a76dc01ed19276006df15f6fa7ea25602236ead5e` (check with `solana program dump` and `shasum -a 256`). It is not a `solana-verify` build, so the explorer shows no "verified" badge.
+- Verified build: built in Docker with `solana-verify` (Solana 4.2.0, `--arch v3`, `--features mainnet`) from commit `cbceca03330df80309d667e6c10f6d3a789695c4`, 296,576 bytes, hash `9f7ea56edf3c9af2e01128839bfa362cbb1def66b9496a799fa532a8470d332d`. The on-chain hash matches; check it at [verify.osec.io](https://verify.osec.io/status/B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK) or build it yourself: `solana-verify verify-from-repo --program-id B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK https://github.com/anontzi/bloxvault-bounty --commit-hash cbceca03330df80309d667e6c10f6d3a789695c4 --library-name bloxvault_v2 --mount-path program --base-image solanafoundation/solana-verifiable-build:4.2.0 --arch v3 -- --features mainnet`.
 - The IDL and security.txt are written on chain as program metadata.
 - The upgrade authority is still set. It is revoked before the bounty opens; check it with `node sdk/immutable.mjs <program id>`.
 
