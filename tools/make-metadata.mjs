@@ -41,7 +41,7 @@ const idl = {
   kind: 'rootNode', standard: 'codama', version: '1.9.2',
   program: {
     kind: 'programNode', name: 'brainbloxOpenrelayV2', publicKey: id, version,
-    docs: ['Brainblox open relay v2: a vault that needs two signatures for every order, the owner wallet (Ed25519) and an ML-DSA-44 key (FIPS 204). Any relayer brings a signed order on chain and earns the fee written in it; this program checks both signatures before any SOL moves.'],
+    docs: ['Brainblox open relay v2: a vault that needs two signatures for every order, the owner wallet (Ed25519) and an ML-DSA-44 key (FIPS 204). Any relayer brings a signed order on chain and earns the fee written in it; this program checks both signatures before any SOL moves. There is no limit per order, on purpose: the signatures are the only protection, which is what the bounty tests.'],
     instructions: [
       ix('growVault', 0, 'Makes or grows the vault account by up to 10,240 bytes. Three in one transaction make a vault.',
         [payer, vault, acct('systemProgram', false, false, 'System program', 'System program.')],
@@ -51,7 +51,7 @@ const idl = {
         [payer, { ...vault, isWritable: true }],
         [arg('bump', u8, 'Bump', true), arg('mldsaPublicKey', bytes(1312), 'ML-DSA-44 public key', true), arg('walletPublicKey', key, 'Owner wallet')],
         'Lock keys in vault', 'Lock the owner wallet ${data.walletPublicKey} and a post-quantum ML-DSA-44 key into vault ${accounts.vault}'),
-      ix('execute', 2, 'Carries out an order signed with both keys: send SOL (kind 1) or close the vault (kind 2), burning the signed amount of a token first if the order says so. The instruction right before it must be the Ed25519 program checking the owner wallet\'s signature of the order. Up to 1 SOL per order.',
+      ix('execute', 2, 'Carries out an order signed with both keys: send SOL (kind 1) or close the vault (kind 2), burning the signed amount of a token first if the order says so. The instruction right before it must be the Ed25519 program checking the owner wallet\'s signature of the order. No limit per order: the two signatures are the only protection.',
         [acct('relayer', true, true, 'Relayer', 'Brings the order on chain, pays the Solana fee and gets the order\'s fee.'), vault,
          acct('destination', true, false, 'Destination', 'Where the SOL goes; it must be the destination written in the order.'),
          acct('instructionsSysvar', false, false, 'Instructions sysvar', 'Lets the program see the Ed25519 check just before this instruction.'),
@@ -75,8 +75,8 @@ const idl = {
 const security = {
   name: 'Brainblox open relay v2',
   logo: 'https://brainblox.world/icon-512.png',
-  description: 'A Solana vault that needs two signatures for every order: the owner wallet (Ed25519) and a post-quantum ML-DSA-44 key (FIPS 204). Any relayer can bring a signed order on chain and earns its fee; this program checks both signatures before any SOL moves.',
-  notification: network === 'mainnet' ? 'Not audited. One order moves at most 1 SOL. Keep only what you can afford to lose in a vault.' : 'Test network. Devnet can be reset.',
+  description: 'A Solana vault that needs two signatures for every order: the owner wallet (Ed25519) and a post-quantum ML-DSA-44 key (FIPS 204). Any relayer can bring a signed order on chain and earns its fee; this program checks both signatures before any SOL moves. There is no limit per order, on purpose: the signatures are the only protection, which is what the bounty tests.',
+  notification: network === 'mainnet' ? 'Not audited. For the bounty, the program has no limit per order: one order with both signatures can move everything a vault holds. Keep only what you can afford to lose in a vault.' : 'Test network. Devnet can be reset.',
   sdk: 'https://github.com/anontzi/bloxvault-bounty/tree/main/sdk',
   project_url: 'https://brainblox.world/',
   contacts: ['link:https://github.com/anontzi/bloxvault-bounty/issues', 'twitter:@brainbloxsol'],

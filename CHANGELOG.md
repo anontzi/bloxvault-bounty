@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 (no limit per order)
+
+- Removed the 1 SOL limit per order from the program, SDK, tests, Lean model and docs. A send can take any amount the vault holds above its rent and a close takes everything. `TooBig` stays in the error list (same codes) and now only means that amount plus fee overflows 64 bits. The check that protects the vault is unchanged: no SOL moves without both signatures. 70 tests pass (two now check that a 2 SOL order and a close of a 3 SOL vault run), the Lean file compiles. Mainnet is not upgraded yet: the program there still has the old limit until the new verified build is deployed.
+
 ## 2026-12-28 (verified build)
 
 - The mainnet program was upgraded to a verified build: Docker `solana-verify` build of commit `cbceca03`, 296,576 bytes, hash `9f7ea56e...d332d`. The on-chain hash matches the repo build and the verification is recorded on chain and at verify.osec.io. The source is the same as the first mainnet deploy; only the build differs (`cargo build-sbf` before, Docker now). The upgrade authority is not revoked yet.

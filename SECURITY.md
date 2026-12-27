@@ -1,6 +1,6 @@
 # Security
 
-Brainblox open relay v2 is **not audited** by a third party; our own review is in [AUDIT.md](AUDIT.md). One order moves at most 1 SOL; a close moves at most 1 SOL plus the vault's rent.
+Brainblox open relay v2 is **not audited** by a third party; our own review is in [AUDIT.md](AUDIT.md). There is no limit on the amount of one order: a vault can be emptied by a single order that carries both signatures, so keep only what you can afford to lose in any vault.
 
 ## What protects a vault
 

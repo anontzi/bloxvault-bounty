@@ -55,15 +55,15 @@ is open; the number is the vault's next one; it has not expired; the owner walle
 the ML-DSA-44 signature verifies with the vault's key. Then the next order number goes up by one, so the same order
 can never run again.
 
-A send moves `amount` to the destination and `fee` to the executor; amount and fee together are at most 1 SOL, and the
-vault keeps its rent. A close sends everything (at most 1 SOL plus the vault's rent) to the destination minus `fee`,
+A send moves `amount` to the destination and `fee` to the executor; amount and fee together can be anything the vault holds above its rent (there is no limit per order), and the
+vault keeps its rent. A close sends everything (the vault's rent included) to the destination minus `fee`,
 and leaves a 16-byte record holding the next order number.
 
 ## Error codes
 
 1 BadInstruction · 2 BadAccounts · 3 WrongVaultAddress · 4 VaultExists · 5 NotAVault · 6 WrongDomain · 7 WrongNetwork ·
 8 WrongProgram · 9 WrongVault · 10 UnknownKind · 11 WrongDestination · 12 WrongOrderNumber · 13 Expired ·
-14 NoWalletSignature · 15 BadSignature · 16 NotEnoughFunds · 17 BadOrder · 18 TooBig
+14 NoWalletSignature · 15 BadSignature · 16 NotEnoughFunds · 17 BadOrder · 18 TooBig (amount plus fee overflows 64 bits; there is no other limit)
 
 ## Burning a token
 

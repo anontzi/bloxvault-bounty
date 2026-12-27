@@ -202,7 +202,7 @@ test('a vault that is not locked yet, or already closed: nothing can be taken fr
   assert.equal(balance(dest), 0n)
   // close it properly with both signatures, then try the wallet key alone on what is left
   const c = encodeOrder({ network: NETWORK.devnet, program, vault: v, number: 0n, expires: now() + 600n, kind: KIND.close, destination: dest, amount: 0n, fee: FEE })
-  // (a close takes at most 1 SOL plus rent, so send 1.5 SOL out first)
+  // send most of it out first, then close
   const s1 = encodeOrder({ network: NETWORK.devnet, program, vault: v, number: 0n, expires: now() + 600n, kind: KIND.send, destination: dest, amount: SOL - FEE, fee: FEE })
   assert.ok((await send(executor, executeIxs({ program, executor, order: s1, mldsaSignature: signOrder(s1, m.secretKey), walletPublicKey: w.publicKey, walletSignature: signWallet(s1, w.secret) }))).ok)
   const c2 = encodeOrder({ network: NETWORK.devnet, program, vault: v, number: 1n, expires: now() + 600n, kind: KIND.close, destination: dest, amount: 0n, fee: FEE })

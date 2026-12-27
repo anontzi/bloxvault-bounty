@@ -35,7 +35,7 @@ moves: not with a leaked wallet key, and not with the ML-DSA-44 key alone.
 | Transaction | about 3,040 bytes, a v1 transaction |
 | Compute | about 276,000 units per order |
 | Vault account | 20,624 bytes, rent about 0.053 SOL, back to you when you close |
-| Orders | send SOL, close; at most 1 SOL per order |
+| Orders | send SOL, close; no limit per order |
 
 ## Repo
 

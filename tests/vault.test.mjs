@@ -231,8 +231,14 @@ test('an order naming another program or another vault: refused', async () => {
   refused(await send(executor, [ed, { ...ex, accounts }]), 'WrongVault')
 })
 
-test('an order for more than 1 SOL, amount and fee together: refused', async () => {
-  refused(await send(executor, both(order({ destination: await newDest(), amount: SOL, fee: 1n }))), 'TooBig')
+test('an order for more than 1 SOL is carried out: there is no limit per order', async () => {
+  const ml = newKey(new Uint8Array(32).fill(55))
+  const c = await makeVault(ml, wallet, 3n * SOL)
+  const dest = await newDest()
+  const o = encodeOrder({ network: NETWORK.devnet, program, vault: c.vault, number: 0n, expires: now() + 600n, kind: KIND.send, destination: dest, amount: 2n * SOL, fee: FEE })
+  const r = await send(executor, both(o, ml))
+  assert.ok(r.ok, 'a 2 SOL order runs')
+  assert.equal(svm.getBalance(dest), 2n * SOL)
 })
 
 test('an order for more than the vault holds above its rent: refused', async () => {
@@ -360,11 +366,13 @@ test('fuzz: 40 random changes to a signed order, each signed again with the publ
   assert.ok(svm.getBalance(vault) <= before && before - svm.getBalance(vault) < 1n, 'the vault lost nothing')
 })
 
-test('a close of a vault holding more than 1 SOL plus its rent: refused, the SOL stays', async () => {
+test('a close of a vault holding more than 1 SOL sends everything', async () => {
   const ml = newKey(new Uint8Array(32).fill(54))
   const c = await makeVault(ml, wallet, 3n * SOL)
-  const o = encodeOrder({ network: NETWORK.devnet, program, vault: c.vault, number: 0n, expires: now() + 600n, kind: KIND.close, destination: await newDest(), amount: 0n, fee: FEE })
+  const dest = await newDest()
+  const o = encodeOrder({ network: NETWORK.devnet, program, vault: c.vault, number: 0n, expires: now() + 600n, kind: KIND.close, destination: dest, amount: 0n, fee: FEE })
   const held = svm.getBalance(c.vault)
-  refused(await send(executor, both(o, ml)), 'TooBig')
-  assert.equal(svm.getBalance(c.vault), held)
+  assert.ok((await send(executor, both(o, ml))).ok, 'the close runs')
+  assert.ok(svm.getBalance(dest) > 3n * SOL - FEE - 1n, 'the destination got everything above the record rent')
+  assert.ok(held > 3n * SOL)
 })

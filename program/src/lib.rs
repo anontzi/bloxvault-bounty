@@ -38,7 +38,7 @@
 //!   and closes the vault's token account (its rent goes to the executor).
 //!   A close order (kind 2) sends everything to the destination instead and leaves a 16-byte record with the
 //!   next order number; making the vault again with the same keys carries that number on.
-//!   One order takes at most 1 SOL (amount and fee together); a close takes at most 1 SOL plus the vault's rent.
+//!   There is no limit per order: a send takes its amount and fee, a close takes everything the vault holds above the record's rent.
 
 #![no_std]
 
@@ -84,8 +84,6 @@ pub const ORDER_LEN: usize = 182;
 pub const KIND_SEND: u8 = 1;
 /// Order kind 2: close the vault. Everything it holds, its rent included, goes to the destination (minus the fee).
 pub const KIND_CLOSE: u8 = 2;
-/// The most one order can take out of a vault, amount and fee together: 1 SOL. A close may also take the rent back.
-pub const MAX_PER_ORDER: u64 = 1_000_000_000;
 /// What a closed vault keeps: byte 0 = 2 (closed), bytes 8..16 = next order number.
 pub const CLOSED_LEN: usize = 16;
 const CLOSED: u8 = 2;
@@ -126,6 +124,7 @@ enum Fail {
     BadSignature,
     NotEnoughFunds,
     BadOrder,
+    /// Amount plus fee does not fit in 64 bits. (There is no other limit per order.)
     TooBig,
     BadTokenAccounts,
     NotEnoughTokens,
@@ -330,9 +329,6 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
     let rent = Rent::get()?;
     if kind == KIND_SEND {
         let out = amount.checked_add(fee).ok_or(Fail::TooBig)?;
-        if out > MAX_PER_ORDER {
-            return Err(Fail::TooBig.into());
-        }
         if vault.lamports().saturating_sub(rent.minimum_balance(len)) < out {
             return Err(Fail::NotEnoughFunds.into());
         }
@@ -343,7 +339,7 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         return Ok(());
     }
 
-    // A close: everything out, at most 1 SOL plus the vault's own rent deposit; a 16-byte record stays.
+    // A close: everything out, the vault's own rent deposit included; a 16-byte record stays.
     {
         let mut bytes = vault.try_borrow_mut_data()?;
         bytes[0] = CLOSED;
@@ -351,9 +347,6 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         bytes[8..16].copy_from_slice(&(number + 1).to_le_bytes());   // number + 1 was checked above
     }
     let out = vault.lamports().saturating_sub(rent.minimum_balance(CLOSED_LEN));
-    if out > MAX_PER_ORDER + rent.minimum_balance(len) {
-        return Err(Fail::TooBig.into());
-    }
     if out < fee {
         return Err(Fail::NotEnoughFunds.into());
     }

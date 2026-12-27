@@ -15,7 +15,7 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
 | Replay | Same order twice, or after close and remake in one transaction | Order number must equal the vault's next number; close keeps the number in a 16-byte record and a remade vault carries it on | replay, close-remake-replay in one transaction |
 | Redirect | Executor swaps destination, program, vault or network | All are in the signed order and compared with the accounts | 5 tests |
 | Token burn | An executor skips, lowers or changes the burn; another mint or token account; a close sends tokens to a stranger | Mint and amount are in the signed order; the token account must be the vault's own for that mint; a close sends the rest only to the destination's own token account; a failed burn fails the whole order | `tests/burn.test.mjs`: both token programs, skipped or changed burn, wallet key alone, wrong mint or account, too few tokens, close variants |
-| Amounts | More than 1 SOL per order, more than the vault holds, a close that takes everything | Limits on send and close; a send keeps the rent; a close is capped at 1 SOL plus rent | 4 tests |
+| Amounts | More than the vault holds, amount plus fee overflowing 64 bits, a send that eats the rent | A send must leave the rent; overflow is refused (`TooBig`); there is no cap per order | 4 tests |
 | Vault making | Locking other keys at an address; locking twice; SOL sent to the address before | Address is the PDA of both keys' hash; state byte; existing lamports are kept | 4 tests |
 | Resize | Old bytes showing after close and remake | `resize` zero-fills new bytes (pinocchio 0.9) | close-remake tests |
 | Any way without the ML-DSA-44 key | Holder of the (public) wallet key tries every other way to move SOL | Every path that moves SOL runs the ML-DSA-44 check first; other instructions only add SOL | 9 kinds of wrong signature (zeros, 0xFF, random, another key's valid signature, one byte off, wrong context, ...), 160 random instruction and account combinations, an unlocked and a closed vault |
@@ -37,7 +37,7 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
   instructions, swapped or replaced accounts). In none of them did the vault lose more than the one signed order, no
   more than one order ran, and a refused transaction never moved a lamport.
 - **Rules model in Lean.** `proofs/Execute.lean` models the rules of Execute and proves: SOL leaves only with both
-  signatures and the expected order number; an order moves exactly its amount and fee, at most 1 SOL, and the vault
+  signatures and the expected order number; an order moves exactly its amount and fee, and the vault
   keeps its rent; the same order can not run twice; a token burn happens exactly as signed (tokens down and burned total up by that amount) or the whole order does nothing. It checks the rules, not the Rust code or the signature maths.
 - **Non-canonical bumps.** The same two keys can make a second vault at another bump. It is a separate account; an
   order names one vault address, so it can not run on the other.

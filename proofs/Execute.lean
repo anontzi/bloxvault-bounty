@@ -20,11 +20,10 @@ structure Order where
   fee    : Nat
   burn   : Nat   -- tokens to burn, signed in the order (0 = no burn)
 
-/-- `walletOk` and `mldsaOk` say whether the Ed25519 check and the ML-DSA-44 check passed on this exact order. -/
-def maxSend : Nat := 1000000000
-
+/-- `walletOk` and `mldsaOk` say whether the Ed25519 check and the ML-DSA-44 check passed on this exact order.
+    There is no limit on the amount of one order. -/
 def execute (v : Vault) (o : Order) (walletOk mldsaOk : Bool) : Option Vault :=
-  if walletOk = true ∧ mldsaOk = true ∧ o.number = v.next ∧ o.amount ≤ maxSend ∧
+  if walletOk = true ∧ mldsaOk = true ∧ o.number = v.next ∧
      o.amount + o.fee + v.rent ≤ v.lamports ∧ o.burn ≤ v.tokens then
     some { v with lamports := v.lamports - (o.amount + o.fee), next := v.next + 1,
                   tokens := v.tokens - o.burn, burned := v.burned + o.burn }
@@ -41,12 +40,12 @@ theorem leaves_only_if_signed (v w : Vault) (o : Order) (a b : Bool)
 
 /-- No order moves more than its amount plus its fee, and the vault keeps its rent. -/
 theorem bounded (v w : Vault) (o : Order) (a b : Bool) (h : execute v o a b = some w) :
-    v.lamports - w.lamports = o.amount + o.fee ∧ o.amount ≤ maxSend ∧ v.rent ≤ w.lamports := by
+    v.lamports - w.lamports = o.amount + o.fee ∧ v.rent ≤ w.lamports := by
   unfold execute at h
   split at h
   · rename_i hc
     cases h
-    obtain ⟨_, _, _, h4, h5, _⟩ := hc
+    obtain ⟨_, _, _, h5, _⟩ := hc
     simp only
     omega
   · simp at h
@@ -87,7 +86,7 @@ theorem burn_exact (v w : Vault) (o : Order) (a b : Bool) (h : execute v o a b =
   split at h
   · rename_i hc
     cases h
-    have := hc.2.2.2.2.2
+    have := hc.2.2.2.2
     constructor
     · show v.tokens - o.burn + o.burn = v.tokens
       omega
@@ -99,7 +98,7 @@ theorem burn_needs_tokens (v : Vault) (o : Order) (a b : Bool) (h : v.tokens < o
     execute v o a b = none := by
   unfold execute
   split
-  · rename_i hc; have := hc.2.2.2.2.2; omega
+  · rename_i hc; have := hc.2.2.2.2; omega
   · rfl
 
 /-- Tokens are only ever burned by an order that passed both signatures and had the right number. -/

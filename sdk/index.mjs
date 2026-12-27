@@ -16,7 +16,6 @@ export const SIGNATURE_LEN = 2420
 /** Vault data: the prepared ML-DSA-44 key (20,544 bytes), owner wallet, key hash and a 16-byte header. */
 export const VAULT_LEN = 20624
 export const CLOSED_LEN = 16
-export const MAX_PER_ORDER = 1_000_000_000n
 export const WALLET_PREFIX = 'BloxVault v2 order '
 export const SYSTEM_PROGRAM = address('11111111111111111111111111111111')
 export const ED25519_PROGRAM = address('Ed25519SigVerify111111111111111111111111111')
