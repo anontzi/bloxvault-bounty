@@ -23,7 +23,7 @@
 //!   Once the vault is full size, prepares the ML-DSA-44 key into it and writes the owner wallet. Only the two
 //!   keys whose hash made the address fit, and once locked they can never change.
 //! - 2 Execute     accounts: [executor (signer, writable), vault (writable), destination (writable), instructions sysvar]
-//!                 data: 2 | order (142 bytes, see ORDER.md) | ML-DSA-44 signature over the order (2,420 bytes)
+//!                 data: 2 | order (182 bytes, see ORDER.md) | ML-DSA-44 signature over the order (2,420 bytes)
 //!   The instruction just before it in the same transaction must be an Ed25519 signature check (Solana's
 //!   built-in Ed25519 program) of the owner wallet over the text "BloxVault v2 order " followed by the order's
 //!   sha256 in lowercase hex (83 bytes). Refuses the order unless: it names this program, this network and
@@ -31,6 +31,11 @@
 //!   one in the order; the owner wallet signed it; and the ML-DSA-44 signature verifies. Then it moves the
 //!   amount to the destination and the fee to the executor, and the vault's next order number goes up by one,
 //!   so the order can never run again.
+//!   An order can also name a token and an amount to burn from the vault's token account (Token or Token-2022),
+//!   signed like everything else, so nobody can skip it or change it. Then the accounts after the four are:
+//!   [vault token account (writable), mint (writable), token program], and a close that leaves some of the token
+//!   adds the destination's token account. A close burns first, sends the rest of the token to the destination,
+//!   and closes the vault's token account (its rent goes to the executor).
 //!   A close order (kind 2) sends everything to the destination instead and leaves a 16-byte record with the
 //!   next order number; making the vault again with the same keys carries that number on.
 //!   One order takes at most 1 SOL (amount and fee together); a close takes at most 1 SOL plus the vault's rent.
@@ -39,7 +44,8 @@
 
 use pinocchio::{
     account_info::AccountInfo,
-    instruction::{Seed, Signer},
+    cpi::invoke_signed,
+    instruction::{AccountMeta, Instruction, Seed, Signer},
     log::sol_log,
     no_allocator, nostd_panic_handler, program_entrypoint,
     program_error::ProgramError,
@@ -73,7 +79,7 @@ pub const NETWORK: u8 = 2;
 #[cfg(not(feature = "mainnet"))]
 pub const NETWORK: u8 = 1;
 
-pub const ORDER_LEN: usize = 142;
+pub const ORDER_LEN: usize = 182;
 /// Order kind 1: send `amount` SOL from the vault to the destination.
 pub const KIND_SEND: u8 = 1;
 /// Order kind 2: close the vault. Everything it holds, its rent included, goes to the destination (minus the fee).
@@ -87,6 +93,8 @@ const CLOSED: u8 = 2;
 /// The text the owner wallet signs: this prefix, then the order's sha256 in lowercase hex.
 pub const WALLET_PREFIX: &[u8; 19] = b"BloxVault v2 order ";
 pub const WALLET_MESSAGE_LEN: usize = 19 + 64;
+const TOKEN_PROGRAM: Pubkey = pinocchio_pubkey::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_2022_PROGRAM: Pubkey = pinocchio_pubkey::pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const ED25519_PROGRAM: Pubkey = pinocchio_pubkey::pubkey!("Ed25519SigVerify111111111111111111111111111");
 
 const PREPARED: usize = PreparedVerifyingKey::<false>::BYTE_LEN;
@@ -119,6 +127,8 @@ enum Fail {
     NotEnoughFunds,
     BadOrder,
     TooBig,
+    BadTokenAccounts,
+    NotEnoughTokens,
 }
 impl From<Fail> for ProgramError {
     fn from(f: Fail) -> Self {
@@ -214,7 +224,7 @@ fn check_address(program_id: &Pubkey, vault: &AccountInfo, hash: &[u8], bump: u8
 }
 
 fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    let [executor, vault, destination, sysvar_ix, ..] = accounts else { return Err(Fail::BadAccounts.into()) };
+    let [executor, vault, destination, sysvar_ix, rest @ ..] = accounts else { return Err(Fail::BadAccounts.into()) };
     if data.len() != ORDER_LEN + SIGNATURE_LEN {
         return Err(Fail::BadInstruction.into());
     }
@@ -251,11 +261,19 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
     if kind == KIND_CLOSE && amount != 0 {
         return Err(Fail::BadOrder.into());
     }
+    // An order may also burn a token from the vault's token account (Token or Token-2022), signed like everything else.
+    let burn_mint = &order[142..174];
+    let burn = u64_at(order, 174);
+    if burn == 0 && burn_mint.iter().any(|&x| x != 0) {
+        return Err(Fail::BadOrder.into());
+    }
 
     let len = vault.data_len();
     if !vault.is_owned_by(program_id) || len != VAULT_LEN {
         return Err(Fail::NotAVault.into());
     }
+    let mut hash = [0u8; 32];
+    let bump;
     {
         let mut bytes = vault.try_borrow_mut_data()?;
         if bytes[STATE] != 1 {
@@ -273,9 +291,40 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         let prepared = PreparedVerifyingKey::<false>::ref_from_bytes(&bytes[..PREPARED]).map_err(|_| Fail::NotAVault)?;
         let signature = Signature::ref_from_bytes(signature).map_err(|_| Fail::BadInstruction)?;
         prepared.verify(order, signature).map_err(|_| Fail::BadSignature)?;
+        hash.copy_from_slice(&bytes[HASH..HASH + 32]);
+        bump = bytes[BUMP];
         // Used up: the same order can never run again.
         let after = number.checked_add(1).ok_or(Fail::BadOrder)?;
         bytes[NEXT..NEXT + 8].copy_from_slice(&after.to_le_bytes());
+    }
+
+    // The token burn first (it needs the vault's seeds to sign), then the SOL.
+    let bump_b = [bump];
+    let seeds = [Seed::from(b"vault2"), Seed::from(&hash), Seed::from(&bump_b)];
+    let signer = [Signer::from(&seeds)];
+    if burn > 0 {
+        let [vault_token, mint, token_program, more @ ..] = rest else { return Err(Fail::BadTokenAccounts.into()) };
+        let tp = token_program.key();
+        if (*tp != TOKEN_PROGRAM && *tp != TOKEN_2022_PROGRAM) || mint.key().as_ref() != burn_mint {
+            return Err(Fail::BadTokenAccounts.into());
+        }
+        let held = token_account(vault_token, tp, mint.key(), vault.key())?;
+        if held < burn {
+            return Err(Fail::NotEnoughTokens.into());
+        }
+        token_burn(token_program, vault_token, mint, vault, burn, &signer)?;
+        if kind == KIND_CLOSE {
+            // What is left of the token goes to the destination's own token account, then the vault's token account
+            // is closed; its rent goes to whoever brings the order.
+            let left = held - burn;
+            if left > 0 {
+                let dest_token = more.first().ok_or(Fail::BadTokenAccounts)?;
+                token_account(dest_token, tp, mint.key(), destination.key())?;
+                let decimals = mint.try_borrow_data()?.get(44).copied().ok_or(Fail::BadTokenAccounts)?;
+                token_transfer(token_program, vault_token, mint, dest_token, vault, left, decimals, &signer)?;
+            }
+            token_close(token_program, vault_token, executor, vault, &signer)?;
+        }
     }
 
     let rent = Rent::get()?;
@@ -359,6 +408,42 @@ fn wallet_signed(sysvar_ix: &AccountInfo, owner: &[u8], order: &[u8]) -> Program
         return Err(Fail::NoWalletSignature.into());
     }
     Ok(())
+}
+
+/// Checks a token account (owned by the token program, for this mint and owner) and returns its balance.
+fn token_account(acc: &AccountInfo, token_program: &Pubkey, mint: &Pubkey, owner: &Pubkey) -> Result<u64, ProgramError> {
+    if !acc.is_owned_by(token_program) || !acc.is_writable() {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+    let d = acc.try_borrow_data()?;
+    if d.len() < 165 || &d[0..32] != mint.as_ref() || &d[32..64] != owner.as_ref() {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+    Ok(u64_at(&d, 64))
+}
+
+fn token_burn(tp: &AccountInfo, account: &AccountInfo, mint: &AccountInfo, authority: &AccountInfo, amount: u64, signer: &[Signer]) -> ProgramResult {
+    let mut data = [0u8; 9];
+    data[0] = 8; // Burn
+    data[1..9].copy_from_slice(&amount.to_le_bytes());
+    let metas = [AccountMeta::writable(account.key()), AccountMeta::writable(mint.key()), AccountMeta::readonly_signer(authority.key())];
+    invoke_signed(&Instruction { program_id: tp.key(), data: &data, accounts: &metas }, &[account, mint, authority], signer)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn token_transfer(tp: &AccountInfo, from: &AccountInfo, mint: &AccountInfo, to: &AccountInfo, authority: &AccountInfo, amount: u64, decimals: u8, signer: &[Signer]) -> ProgramResult {
+    let mut data = [0u8; 10];
+    data[0] = 12; // TransferChecked
+    data[1..9].copy_from_slice(&amount.to_le_bytes());
+    data[9] = decimals;
+    let metas = [AccountMeta::writable(from.key()), AccountMeta::readonly(mint.key()), AccountMeta::writable(to.key()), AccountMeta::readonly_signer(authority.key())];
+    invoke_signed(&Instruction { program_id: tp.key(), data: &data, accounts: &metas }, &[from, mint, to, authority], signer)
+}
+
+fn token_close(tp: &AccountInfo, account: &AccountInfo, to: &AccountInfo, authority: &AccountInfo, signer: &[Signer]) -> ProgramResult {
+    let data = [9u8]; // CloseAccount
+    let metas = [AccountMeta::writable(account.key()), AccountMeta::writable(to.key()), AccountMeta::readonly_signer(authority.key())];
+    invoke_signed(&Instruction { program_id: tp.key(), data: &data, accounts: &metas }, &[account, to, authority], signer)
 }
 
 fn u64_at(b: &[u8], at: usize) -> u64 {

@@ -353,7 +353,7 @@ test('fuzz: 40 random changes to a signed order, each signed again with the publ
   let seed = 7
   const rnd = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
   for (let i = 0; i < 40; i++) {
-    const m = new Uint8Array(o); const at = rnd(142); m[at] ^= 1 + rnd(255)
+    const m = new Uint8Array(o); const at = rnd(182); m[at] ^= 1 + rnd(255)
     const r = await send(executor, raw(m, mlSig, dest))
     assert.equal(r.ok, false, `byte ${at} changed and it ran`)
   }

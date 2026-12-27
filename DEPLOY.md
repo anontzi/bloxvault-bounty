@@ -12,7 +12,7 @@ Run these on your own computer, one at a time. No secret goes in the repo: keypa
 
 ## What it costs on mainnet
 
-The program is 289,424 bytes. A program account keeps the rent for its full size, about **2.01 SOL**, and that stays with the program. The deploy first writes the file to a buffer, which holds another 2.01 SOL until the deploy lands and then returns it, so the deployer needs about **4.1 SOL** at the peak and about **2.0 SOL** is spent. Transaction fees are small on top of that.
+The program is 296,408 bytes. A program account keeps the rent for its full size, about **2.01 SOL**, and that stays with the program. The deploy first writes the file to a buffer, which holds another 2.01 SOL until the deploy lands and then returns it, so the deployer needs about **4.1 SOL** at the peak and about **2.0 SOL** is spent. Transaction fees are small on top of that.
 
 ## 1. Devnet
 

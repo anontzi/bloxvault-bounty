@@ -3,7 +3,7 @@
 A Solana vault that needs two signatures for every order: your wallet's and a post-quantum ML-DSA-44 key's.
 For the bounty we will publish the wallet's private key and let anyone try to move the funds without the second one.
 
-**Status:** program, SDK and 57 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); not deployed yet. The bounty is [not open yet](BOUNTY.md).
+**Status:** program, SDK and 70 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); not deployed yet. The bounty is [not open yet](BOUNTY.md).
 Not audited.
 
 ## How it works
@@ -22,7 +22,7 @@ moves: not with a leaked wallet key, and not with the ML-DSA-44 key alone.
 
 | | |
 |---|---|
-| Order | 142 bytes ([ORDER.md](ORDER.md)) |
+| Order | 182 bytes ([ORDER.md](ORDER.md)) |
 | Signatures | Ed25519 (64 bytes, via Solana's Ed25519 program) + ML-DSA-44 (2,420 bytes, in the program) |
 | Transaction | about 3,040 bytes, a v1 transaction |
 | Compute | about 276,000 units per order |

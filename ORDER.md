@@ -1,6 +1,6 @@
 # BloxVault v2 order format
 
-An order is 142 bytes. The owner signs it twice: the ML-DSA-44 key signs these 142 bytes, and the owner wallet
+An order is 182 bytes. The owner signs it twice: the ML-DSA-44 key signs these 182 bytes, and the owner wallet
 (Ed25519) signs a short text made from their hash. Whoever brings the order on chain (an executor) pays the
 transaction fee and gets `fee` back from the vault.
 
@@ -16,10 +16,12 @@ transaction fee and gets `fee` back from the vault.
 | 94 | 32 | destination | where the SOL goes; never the vault itself |
 | 126 | 8 | amount | u64 LE, lamports; 0 for a close |
 | 134 | 8 | fee | u64 LE, lamports, paid to the executor |
+| 142 | 32 | burn token (mint address), or all zeros | the token this order burns from the vault's token account (Token or Token-2022) |
+| 174 | 8 | burn amount | u64 LE, raw token units, burned from the vault's token account; 0 for none (then the mint must be all zeros) |
 
 ## The two signatures
 
-1. **ML-DSA-44** (FIPS 204) over the 142 bytes, with an empty context. 2,420 bytes. Checked by the program.
+1. **ML-DSA-44** (FIPS 204) over the 182 bytes, with an empty context. 2,420 bytes. Checked by the program.
 2. **Owner wallet (Ed25519)** over this 83-byte text:
 
    ```
@@ -37,10 +39,12 @@ transaction fee and gets `fee` back from the vault.
 ```
 instruction 0: Ed25519 program   data: 1 | 0 | offsets (14 bytes) | wallet public key | wallet signature | text
 instruction 1: BloxVault v2      accounts: executor (signer, writable), vault (writable), destination (writable), instructions sysvar
-                                 data: 2 | order (142) | ML-DSA-44 signature (2,420)
+                                 data: 2 | order (182) | ML-DSA-44 signature (2,420)
+                                 when the order burns, then: vault token account (writable), mint (writable), token program
+                                 a close that leaves some of the token, then: the destination's own token account (writable)
 ```
 
-It is about 3,040 bytes, so it goes in a v1 transaction (up to 4,096 bytes). `sdk/index.mjs` builds both
+It is about 3,260 bytes, so it goes in a v1 transaction (up to 4,096 bytes). `sdk/index.mjs` builds both
 instructions with `executeIxs`.
 
 ## Checks, in order
@@ -60,3 +64,13 @@ and leaves a 16-byte record holding the next order number.
 1 BadInstruction · 2 BadAccounts · 3 WrongVaultAddress · 4 VaultExists · 5 NotAVault · 6 WrongDomain · 7 WrongNetwork ·
 8 WrongProgram · 9 WrongVault · 10 UnknownKind · 11 WrongDestination · 12 WrongOrderNumber · 13 Expired ·
 14 NoWalletSignature · 15 BadSignature · 16 NotEnoughFunds · 17 BadOrder · 18 TooBig
+
+## Burning a token
+
+An order can name a token and an amount to burn from the vault's token account (Token or Token-2022). The mint and the
+amount are part of the 182 signed bytes, so an executor cannot skip, lower or change the burn: the program takes the
+token accounts from the instruction, checks the mint is the signed one and that the account is the vault's own, and
+refuses the order if the vault holds less than the amount. The burn runs before the SOL moves; if it fails, nothing moves
+and the order number is not used. A close burns first, sends the rest of the token to the destination's own token account
+(the executor passes it), then closes the vault's token account, and its rent goes to the executor. The program does not
+decide which token or how much: the app that builds the order does, the same as in BloxVault v1.

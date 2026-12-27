@@ -34,8 +34,9 @@ const ix = (name, n, docs, accounts, args, intent, interpolatedIntent) => ({
 const payer = acct('payer', true, true, 'Payer', 'Pays for the account; anyone can.')
 const vault = acct('vault', true, false, 'Vault', 'The vault: PDA ["vault2", sha256(ML-DSA-44 public key | owner wallet public key)].')
 
-// Byte layout of the 142-byte order, as the program reads it (see ORDER.md): domain 0..12, network 12, program 13..45,
-// vault 45..77, number 77..85, expires 85..93, kind 93, destination 94..126, amount 126..134, fee 134..142.
+// Byte layout of the 182-byte order, as the program reads it (see ORDER.md): domain 0..12, network 12, program 13..45,
+// vault 45..77, number 77..85, expires 85..93, kind 93, destination 94..126, amount 126..134, fee 134..142,
+// burn mint 142..174 (all zeros if no burn), burn amount 174..182.
 const idl = {
   kind: 'rootNode', standard: 'codama', version: '1.9.2',
   program: {
@@ -50,15 +51,20 @@ const idl = {
         [payer, { ...vault, isWritable: true }],
         [arg('bump', u8, 'Bump', true), arg('mldsaPublicKey', bytes(1312), 'ML-DSA-44 public key', true), arg('walletPublicKey', key, 'Owner wallet')],
         'Lock keys in BloxVault', 'Lock the owner wallet ${data.walletPublicKey} and a post-quantum ML-DSA-44 key into BloxVault ${accounts.vault}'),
-      ix('execute', 2, 'Carries out an order signed with both keys: send SOL (kind 1) or close the vault (kind 2). The instruction right before it must be the Ed25519 program checking the owner wallet\'s signature of the order. Up to 1 SOL per order.',
+      ix('execute', 2, 'Carries out an order signed with both keys: send SOL (kind 1) or close the vault (kind 2), burning the signed amount of a token first if the order says so. The instruction right before it must be the Ed25519 program checking the owner wallet\'s signature of the order. Up to 1 SOL per order.',
         [acct('relayer', true, true, 'Relayer', 'Brings the order on chain, pays the Solana fee and gets the order\'s fee.'), vault,
          acct('destination', true, false, 'Destination', 'Where the SOL goes; it must be the destination written in the order.'),
-         acct('instructionsSysvar', false, false, 'Instructions sysvar', 'Lets the program see the Ed25519 check just before this instruction.')],
+         acct('instructionsSysvar', false, false, 'Instructions sysvar', 'Lets the program see the Ed25519 check just before this instruction.'),
+         { ...acct('vaultToken', true, false, 'Vault token account', 'Only when the order burns: the vault\'s token account for the burn token.'), isOptional: true },
+         { ...acct('burnMint', true, false, 'Burn mint', 'Only when the order burns: the token mint named in the order.'), isOptional: true },
+         { ...acct('tokenProgram', false, false, 'Token program', 'Only when the order burns: the Token or Token-2022 program.'), isOptional: true },
+         { ...acct('destinationToken', true, false, 'Destination token account', 'Only for a close that leaves tokens: the destination\'s own token account for the burn token.'), isOptional: true }],
         [
           arg('domain', text(12), 'Domain', true), arg('network', u8, 'Network (1 devnet, 2 mainnet)'),
           arg('program', key, 'Program', true), arg('orderVault', key, 'Vault in the order', true), arg('number', u64, 'Order number'),
           arg('expires', i64, 'Expires (unix seconds)'), arg('kind', u8, 'Kind (1 send SOL, 2 close vault)'), arg('orderDestination', key, 'Destination in the order'),
           arg('amount', u64, 'Amount (lamports)'), arg('fee', u64, 'Relayer fee (lamports)'),
+          arg('burnMint', key, 'Token to burn (all zeros for no burn)', true), arg('burn', u64, 'Tokens to burn'),
           arg('signature', bytes(2420), 'ML-DSA-44 signature', true),
         ],
         'Run two-signature order', 'Order ${data.number} from BloxVault ${accounts.vault} to ${data.orderDestination}, signed with the owner wallet and ML-DSA-44 and checked on chain'),

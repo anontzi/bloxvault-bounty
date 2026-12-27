@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-28 (later)
+
+- Token burn, as in BloxVault v1: an order can name a token (Token or Token-2022) and an amount to burn from the vault's token account. The mint and amount are in the signed order (182 bytes now, were 142), so an executor cannot skip, lower or change the burn. A close burns first, sends the rest of the token to the destination and closes the vault's token account. New errors `BadTokenAccounts` and `NotEnoughTokens`. The program is 296,408 bytes.
+- SDK: `encodeOrder` takes `burnMint` and `burn`, `executeIx` and `executeIxs` take `burnAccounts` and `destinationToken`.
+- SDK app helpers `appFee`, `appBurn`, `appTokenLimits`: fee 0.001 SOL + 0.1%, burn 69, first deposit 690, top-up warning at 207. These are app rules; the program only checks what the signed order says. The mint is never in this repo, the app passes it in.
+- `proofs/Execute.lean` now models the burn too: it happens exactly as signed, only with both signatures, and an order that wants to burn more than the vault holds does nothing at all. `tools/make-metadata.mjs` writes the 182-byte order with the burn fields and the optional token accounts into the IDL.
+- 12 more tests (70 in all), `tests/burn.test.mjs`: both token programs, a skipped or changed burn, the wallet key alone, another mint or account, too few tokens, close with the rest of the token, and a close that needs the destination's own token account.
+
 ## 2026-12-28
 
 - `tools/make-metadata.mjs`: writes the explorer metadata, an IDL (`idl.json`: the three instructions and the order fields in plain words) and a `security.json` (name, logo, description, contacts, policy, source), to publish on chain with the Program Metadata program.
