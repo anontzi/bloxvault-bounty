@@ -50,6 +50,8 @@ npm test
 `npm run build:attacker` builds the attacking program the tests need (`npm run build` first, then this, then `npm test`).
 `npm run build:mainnet` builds for mainnet (network byte 2).
 
+Deploying, the explorer metadata (`tools/make-metadata.mjs`) and the verified build are in [DEPLOY.md](DEPLOY.md).
+
 ## v1
 
 BloxVault v1, with one ML-DSA-44 key per vault, is live on Solana mainnet and can no longer be upgraded:

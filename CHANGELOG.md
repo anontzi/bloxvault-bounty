@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28
+
+- `tools/make-metadata.mjs`: writes the explorer metadata, an IDL (`idl.json`: the three instructions and the order fields in plain words) and a `security.json` (name, logo, description, contacts, policy, source), to publish on chain with the Program Metadata program.
+- `DEPLOY.md`: devnet and mainnet deploy, verified build with `solana-verify`, explorer metadata, and the order to make the program final.
+
 ## 2026-12-27 (late)
 
 - 6 more tests (57 in all), `tests/nomldsa.test.mjs`: an attacker who holds a fully signed order and the public wallet key tries to redirect it (another destination in the order, another destination account, higher amount or fee, later number): all refused, and the order as signed pays exactly its destination and amount; the holder of the public wallet key tries nine kinds of wrong ML-DSA-44 signature, 160 random instruction and account combinations, and an unlocked and a closed vault; the vault never loses a lamport. A signature made by an independent ML-DSA-44 implementation (`dilithium-py`, helper in `tests/crosscheck`) is accepted on chain. One order uses 276,354 compute units of 1,400,000.
