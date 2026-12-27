@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-27 (late)
+
+- 5 more tests (56 in all), `tests/nomldsa.test.mjs`: the holder of the public wallet key tries nine kinds of wrong ML-DSA-44 signature, 160 random instruction and account combinations, and an unlocked and a closed vault; the vault never loses a lamport. A signature made by an independent ML-DSA-44 implementation (`dilithium-py`, helper in `tests/crosscheck`) is accepted on chain. One order uses 276,354 compute units of 1,400,000.
+- `sdk/immutable.mjs`: reads a deployed program's upgrade authority from the chain and fails while it is not revoked.
+
 ## 2026-12-27 (night)
 
 - 18 more tests (51 in all). An attacking program (`tests/attacker`) calls Execute from inside another program and tries to take lamports, rewrite data, transfer through the System program and take the vault over: all refused. A run of 1,500 random changes to a valid transaction: the vault never loses more than the one signed order.

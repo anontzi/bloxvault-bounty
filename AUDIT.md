@@ -2,7 +2,7 @@
 
 This is our own line-by-line review of `program/src/lib.rs` before the devnet deploy. It is **not** a third-party
 audit. Every point below has a test in `tests/vault.test.mjs` that runs against the built program in LiteSVM
-(51 tests, all passing).
+(56 tests, all passing).
 
 ## What we checked
 
@@ -17,6 +17,9 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
 | Amounts | More than 1 SOL per order, more than the vault holds, a close that takes everything | Limits on send and close; a send keeps the rent; a close is capped at 1 SOL plus rent | 4 tests |
 | Vault making | Locking other keys at an address; locking twice; SOL sent to the address before | Address is the PDA of both keys' hash; state byte; existing lamports are kept | 4 tests |
 | Resize | Old bytes showing after close and remake | `resize` zero-fills new bytes (pinocchio 0.9) | close-remake tests |
+| Any way without the ML-DSA-44 key | Holder of the (public) wallet key tries every other way to move SOL | Every path that moves SOL runs the ML-DSA-44 check first; other instructions only add SOL | 9 kinds of wrong signature (zeros, 0xFF, random, another key's valid signature, one byte off, wrong context, ...), 160 random instruction and account combinations, an unlocked and a closed vault |
+| Second ML-DSA-44 implementation | The verifier on chain and our signer agree only because they share a bug | A signature made by an independent implementation (`dilithium-py`) is accepted; one made with a context string is refused | `tests/nomldsa.test.mjs` |
+| Compute units | An order that is too heavy for one transaction | One order uses 276,354 of 1,400,000 units | `tests/nomldsa.test.mjs` |
 | Counter overflow | Order number wrapping at u64::MAX | `checked_add` | code review |
 
 ## Notes
@@ -37,5 +40,8 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
   keeps its rent; the same order can not run twice. It checks the rules, not the Rust code or the signature maths.
 - **Non-canonical bumps.** The same two keys can make a second vault at another bump. It is a separate account; an
   order names one vault address, so it can not run on the other.
+- **Replacing the program.** Whoever holds a program's upgrade authority can swap its code, which would void every
+  rule above. Before the bounty opens it must be revoked; `node sdk/immutable.mjs <program id>` reads it from the chain
+  and exits with an error while someone can still replace the program.
 - **Not covered here:** Solana itself (Ed25519 transactions, BLS consensus), the `solana-ml-dsa` crate's own
   correctness, and key handling on the owner's side.

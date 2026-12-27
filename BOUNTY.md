@@ -17,7 +17,7 @@ The question it answers: is a leaked or broken wallet key enough to take the fun
 1. **Local and devnet.** Every way we could think of to cheat is in `tests/vault.test.mjs` and runs against the real
    program.
 2. **Mainnet, small.** Vaults with 0.01 SOL, the wallet key published, tried again and again.
-3. **The bounty.** A vault with 10 SOL for 30 days. Before it opens, the program's upgrade authority is revoked, so
+3. **The bounty.** A vault with 10 SOL for 30 days. Before it opens, the program's upgrade authority is revoked (check it yourself with `node sdk/immutable.mjs <program id>`), so
    nobody, us included, can change the program during the bounty.
 
 ## Rules
