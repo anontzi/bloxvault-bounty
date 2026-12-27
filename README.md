@@ -3,7 +3,7 @@
 A Solana vault that needs two signatures for every order: your wallet's and a post-quantum ML-DSA-44 key's.
 For the bounty we will publish the wallet's private key and let anyone try to move the funds without the second one.
 
-**Status:** program, SDK and 33 tests done, reviewed internally ([AUDIT.md](AUDIT.md)); not deployed yet. The bounty is [not open yet](BOUNTY.md).
+**Status:** program, SDK and 51 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); not deployed yet. The bounty is [not open yet](BOUNTY.md).
 Not audited.
 
 ## How it works
@@ -47,6 +47,7 @@ npm run build          # needs the Solana platform tools (cargo build-sbf)
 npm test
 ```
 
+`npm run build:attacker` builds the attacking program the tests need (`npm run build` first, then this, then `npm test`).
 `npm run build:mainnet` builds for mainnet (network byte 2).
 
 ## v1

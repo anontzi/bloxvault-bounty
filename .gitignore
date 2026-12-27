@@ -4,3 +4,4 @@ program/target/
 *-keypair.json
 *.key
 .env
+tests/attacker/target/

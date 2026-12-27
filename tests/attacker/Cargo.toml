@@ -1,0 +1,11 @@
+[package]
+name = "attacker"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+pinocchio = "0.9"
+pinocchio-system = "0.3"
+[lints.rust]
+unexpected_cfgs = "allow"

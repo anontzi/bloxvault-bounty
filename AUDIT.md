@@ -2,7 +2,7 @@
 
 This is our own line-by-line review of `program/src/lib.rs` before the devnet deploy. It is **not** a third-party
 audit. Every point below has a test in `tests/vault.test.mjs` that runs against the built program in LiteSVM
-(33 tests, all passing).
+(51 tests, all passing).
 
 ## What we checked
 
@@ -24,7 +24,17 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
 - **Calls from other programs (CPI).** If Execute is reached through another program, the instructions sysvar points at
   the top-level instruction, and the Ed25519 check must sit right before that one. It still has to be the owner
   wallet's signature over this exact order, and the ML-DSA-44 signature is still checked, so this does not open a way
-  in. We did not write a separate attacking program to test it.
+  in. This is tested with a separate attacking program (`tests/attacker`): it calls Execute with the wallet key only,
+  with no wallet check, twice in one instruction, and with a real order (which runs once, as signed). It also tries to
+  take lamports from the vault, rewrite the vault's data, ask the System program to transfer from the vault and to
+  take it over. Solana refuses all four (`ExternalAccountLamportSpend`, `ExternalAccountDataModified`, and the System
+  program's own checks): only the program that owns an account can change it.
+- **Random mutations.** 1,500 random changes to a valid transaction (flipped bytes, dropped, repeated or swapped
+  instructions, swapped or replaced accounts). In none of them did the vault lose more than the one signed order, no
+  more than one order ran, and a refused transaction never moved a lamport.
+- **Rules model in Lean.** `proofs/Execute.lean` models the rules of Execute and proves: SOL leaves only with both
+  signatures and the expected order number; an order moves exactly its amount and fee, at most 1 SOL, and the vault
+  keeps its rent; the same order can not run twice. It checks the rules, not the Rust code or the signature maths.
 - **Non-canonical bumps.** The same two keys can make a second vault at another bump. It is a separate account; an
   order names one vault address, so it can not run on the other.
 - **Not covered here:** Solana itself (Ed25519 transactions, BLS consensus), the `solana-ml-dsa` crate's own

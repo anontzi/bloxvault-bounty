@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-27 (night)
+
+- 18 more tests (51 in all). An attacking program (`tests/attacker`) calls Execute from inside another program and tries to take lamports, rewrite data, transfer through the System program and take the vault over: all refused. A run of 1,500 random changes to a valid transaction: the vault never loses more than the one signed order.
+- `proofs/Execute.lean`: the rules of Execute as a Lean 4 model, with proofs that SOL leaves only with both signatures, that an order moves exactly its amount and fee, and that an order can not run twice. Not a proof of the Rust code.
+- Tests now build from a fresh clone of the repo (paths are relative).
+
 ## 2026-12-27 (later)
 
 - Internal review before devnet, written up in AUDIT.md. 8 more tests (33 in all): a wallet check claiming two signatures, a signature taken from another instruction, unknown kinds and a wrong domain, a send that would dip below the rent, SOL sent to a vault address before it exists, close and remake and replay in one transaction, a close above the limit, and a fuzz run of 40 random changes to a signed order each signed again with the public wallet key. All refused.
