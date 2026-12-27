@@ -274,7 +274,8 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         let signature = Signature::ref_from_bytes(signature).map_err(|_| Fail::BadInstruction)?;
         prepared.verify(order, signature).map_err(|_| Fail::BadSignature)?;
         // Used up: the same order can never run again.
-        bytes[NEXT..NEXT + 8].copy_from_slice(&(number + 1).to_le_bytes());
+        let after = number.checked_add(1).ok_or(Fail::BadOrder)?;
+        bytes[NEXT..NEXT + 8].copy_from_slice(&after.to_le_bytes());
     }
 
     let rent = Rent::get()?;
@@ -298,7 +299,7 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         let mut bytes = vault.try_borrow_mut_data()?;
         bytes[0] = CLOSED;
         bytes[1..8].fill(0);
-        bytes[8..16].copy_from_slice(&(number + 1).to_le_bytes());
+        bytes[8..16].copy_from_slice(&(number + 1).to_le_bytes());   // number + 1 was checked above
     }
     let out = vault.lamports().saturating_sub(rent.minimum_balance(CLOSED_LEN));
     if out > MAX_PER_ORDER + rent.minimum_balance(len) {
