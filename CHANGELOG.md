@@ -2,7 +2,8 @@
 
 ## 2026-12-28 (no limit per order)
 
-- Removed the 1 SOL limit per order from the program, SDK, tests, Lean model and docs. A send can take any amount the vault holds above its rent and a close takes everything. `TooBig` stays in the error list (same codes) and now only means that amount plus fee overflows 64 bits. The check that protects the vault is unchanged: no SOL moves without both signatures. 70 tests pass (two now check that a 2 SOL order and a close of a 3 SOL vault run), the Lean file compiles. Mainnet is not upgraded yet: the program there still has the old limit until the new verified build is deployed.
+- Mainnet upgraded to this version as a verified build: commit `a434a0c0`, hash `0f4a569a...96af3bf`, verified at verify.osec.io; IDL and security.txt rewritten on chain. Earlier verified build (commit `cbceca03`, hash `9f7ea56e...d332d`) is replaced.
+- Removed the 1 SOL limit per order from the program, SDK, tests, Lean model and docs. A send can take any amount the vault holds above its rent and a close takes everything. `TooBig` stays in the error list (same codes) and now only means that amount plus fee overflows 64 bits. The check that protects the vault is unchanged: no SOL moves without both signatures. 70 tests pass (two now check that a 2 SOL order and a close of a 3 SOL vault run), the Lean file compiles.
 
 ## 2026-12-28 (verified build)
 
