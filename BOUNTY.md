@@ -1,11 +1,11 @@
-# The BloxVault v2 bounty
+# The Brainblox open relay v2 bounty
 
 > **Status: not open yet.** The program is being tested. The vault address, the wallet's private key and the start
 > date will be published here when it opens. Until then nothing below is live.
 
 ## The challenge
 
-A BloxVault v2 vault needs two signatures for every order: the owner wallet's (Ed25519) and an ML-DSA-44 key's.
+A Brainblox open relay v2 vault needs two signatures for every order: the owner wallet's (Ed25519) and an ML-DSA-44 key's.
 
 For the bounty we fund a vault and **publish the owner wallet's private key**. Anyone can sign anything with it. The
 ML-DSA-44 key stays with us. If you move SOL out of the vault without the ML-DSA-44 signature, the SOL is yours.

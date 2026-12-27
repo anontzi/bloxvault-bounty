@@ -1,6 +1,6 @@
 # Security
 
-BloxVault v2 is **not audited** by a third party; our own review is in [AUDIT.md](AUDIT.md). One order moves at most 1 SOL; a close moves at most 1 SOL plus the vault's rent.
+Brainblox open relay v2 is **not audited** by a third party; our own review is in [AUDIT.md](AUDIT.md). One order moves at most 1 SOL; a close moves at most 1 SOL plus the vault's rent.
 
 ## What protects a vault
 

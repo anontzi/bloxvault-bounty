@@ -12,7 +12,7 @@ Run these on your own computer, one at a time. No secret goes in the repo: keypa
 
 ## What it costs on mainnet
 
-The program is 296,408 bytes. A program account keeps the rent for its full size, about **2.01 SOL**, and that stays with the program. The deploy first writes the file to a buffer, which holds another 2.01 SOL until the deploy lands and then returns it, so the deployer needs about **4.1 SOL** at the peak and about **2.0 SOL** is spent. Transaction fees are small on top of that.
+The program is 296,416 bytes. A program account keeps the rent for its full size, which is **0.76 SOL** at the rent price on 28 December 2026 (check the current price with `solana rent 296461 -u mainnet-beta`; the price can change). The deploy first writes the file to a buffer, which holds the same amount again until the deploy lands and then returns it, so the deployer needs about **1.6 SOL** at the peak and about **0.8 SOL** is spent. Transaction fees are small on top of that. A test validator uses the old, higher rent price, so its numbers are not the mainnet ones.
 
 ## 1. Devnet
 

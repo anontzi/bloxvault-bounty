@@ -1,4 +1,4 @@
-# BloxVault v2 order format
+# Brainblox open relay v2 order format
 
 An order is 182 bytes. The owner signs it twice: the ML-DSA-44 key signs these 182 bytes, and the owner wallet
 (Ed25519) signs a short text made from their hash. Whoever brings the order on chain (an executor) pays the
@@ -73,4 +73,4 @@ token accounts from the instruction, checks the mint is the signed one and that 
 refuses the order if the vault holds less than the amount. The burn runs before the SOL moves; if it fails, nothing moves
 and the order number is not used. A close burns first, sends the rest of the token to the destination's own token account
 (the executor passes it), then closes the vault's token account, and its rent goes to the executor. The program does not
-decide which token or how much: the app that builds the order does, the same as in BloxVault v1.
+decide which token or how much: the app that builds the order does, the same as in Vault v1.

@@ -1,8 +1,15 @@
 # Changelog
 
+## 2026-12-28 (mainnet)
+
+- Deployed to Solana mainnet: `B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK` (296,416 bytes, sha256 `5efbb9a6...ead5e`, matches the local mainnet build). IDL and security.txt written as program metadata. The upgrade authority is not revoked yet.
+- Internal mainnet test passed: the wallet key with a made-up ML-DSA-44 key refused, an order without the wallet check refused, a real send with the app fee, a burn of 69 tokens (supply went down by 69), a skipped or lowered burn refused, and close.
+
 ## 2026-12-28 (later)
 
-- Token burn, as in BloxVault v1: an order can name a token (Token or Token-2022) and an amount to burn from the vault's token account. The mint and amount are in the signed order (182 bytes now, were 142), so an executor cannot skip, lower or change the burn. A close burns first, sends the rest of the token to the destination and closes the vault's token account. New errors `BadTokenAccounts` and `NotEnoughTokens`. The program is 296,408 bytes.
+- Name: the program shows as "Brainblox open relay v2" (security.txt, IDL, docs), matching the first program, "Brainblox open relay". The text the owner wallet signs still starts with "BloxVault v2 order " and the order's domain is still `bloxvault-v2`: those are part of the signed format and did not change. The repo keeps its name.
+
+- Token burn, as in Vault v1: an order can name a token (Token or Token-2022) and an amount to burn from the vault's token account. The mint and amount are in the signed order (182 bytes now, were 142), so an executor cannot skip, lower or change the burn. A close burns first, sends the rest of the token to the destination and closes the vault's token account. New errors `BadTokenAccounts` and `NotEnoughTokens`. The program is 296,416 bytes.
 - SDK: `encodeOrder` takes `burnMint` and `burn`, `executeIx` and `executeIxs` take `burnAccounts` and `destinationToken`.
 - SDK app helpers `appFee`, `appBurn`, `appTokenLimits`: fee 0.001 SOL + 0.1%, burn 69, first deposit 690, top-up warning at 207. These are app rules; the program only checks what the signed order says. The mint is never in this repo, the app passes it in.
 - `proofs/Execute.lean` now models the burn too: it happens exactly as signed, only with both signatures, and an order that wants to burn more than the vault holds does nothing at all. `tools/make-metadata.mjs` writes the 182-byte order with the burn fields and the optional token accounts into the IDL.
@@ -31,7 +38,7 @@
 
 ## 2026-12-27
 
-- First version of BloxVault v2: a vault that needs two signatures for every order, the owner wallet's (Ed25519, checked
+- First version of Brainblox open relay v2: a vault that needs two signatures for every order, the owner wallet's (Ed25519, checked
   by Solana's Ed25519 program in the instruction before) and an ML-DSA-44 key's (checked by the program). Send SOL and
   close, at most 1 SOL per order. The vault address comes from both keys.
 - SDK (`sdk/index.mjs`): keys, vault address, orders, both signatures, the Ed25519 check instruction and Execute.

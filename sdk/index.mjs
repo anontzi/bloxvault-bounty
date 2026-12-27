@@ -1,4 +1,4 @@
-// BloxVault v2 SDK: keys, vault address, orders, both signatures and the instructions that run them.
+// Brainblox open relay v2 SDK: keys, vault address, orders, both signatures and the instructions that run them.
 // Every order needs two signatures: the owner wallet (Ed25519) signs a short text with the order's hash, and the
 // ML-DSA-44 key signs the order itself. Layout of the order in ORDER.md.
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js'

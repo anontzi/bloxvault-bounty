@@ -1,4 +1,4 @@
-// Writes the explorer metadata for BloxVault v2: a Codama IDL (idl.json) and a security.txt (security.json).
+// Writes the explorer metadata for Brainblox open relay v2: a Codama IDL (idl.json) and a security.txt (security.json).
 // Both are published on chain with the Program Metadata program, see DEPLOY.md.
 //   node tools/make-metadata.mjs <program id> <devnet|mainnet> [output folder, default: program]
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -40,17 +40,17 @@ const vault = acct('vault', true, false, 'Vault', 'The vault: PDA ["vault2", sha
 const idl = {
   kind: 'rootNode', standard: 'codama', version: '1.9.2',
   program: {
-    kind: 'programNode', name: 'bloxvaultV2', publicKey: id, version,
-    docs: ['BloxVault v2: a vault that needs two signatures for every order, the owner wallet (Ed25519) and an ML-DSA-44 key (FIPS 204). Any relayer brings a signed order on chain and earns the fee written in it; this program checks both signatures before any SOL moves.'],
+    kind: 'programNode', name: 'brainbloxOpenrelayV2', publicKey: id, version,
+    docs: ['Brainblox open relay v2: a vault that needs two signatures for every order, the owner wallet (Ed25519) and an ML-DSA-44 key (FIPS 204). Any relayer brings a signed order on chain and earns the fee written in it; this program checks both signatures before any SOL moves.'],
     instructions: [
       ix('growVault', 0, 'Makes or grows the vault account by up to 10,240 bytes. Three in one transaction make a vault.',
         [payer, vault, acct('systemProgram', false, false, 'System program', 'System program.')],
         [arg('bump', u8, 'Bump', true), arg('publicKeyHash', bytes(32), 'sha256 of the two public keys', true)],
-        'Make BloxVault', 'Make room for BloxVault ${accounts.vault}'),
+        'Make vault', 'Make room for vault ${accounts.vault}'),
       ix('lockVault', 1, 'Locks the ML-DSA-44 public key and the owner wallet into the vault, once. Only the two keys whose sha256 made the address fit.',
         [payer, { ...vault, isWritable: true }],
         [arg('bump', u8, 'Bump', true), arg('mldsaPublicKey', bytes(1312), 'ML-DSA-44 public key', true), arg('walletPublicKey', key, 'Owner wallet')],
-        'Lock keys in BloxVault', 'Lock the owner wallet ${data.walletPublicKey} and a post-quantum ML-DSA-44 key into BloxVault ${accounts.vault}'),
+        'Lock keys in vault', 'Lock the owner wallet ${data.walletPublicKey} and a post-quantum ML-DSA-44 key into vault ${accounts.vault}'),
       ix('execute', 2, 'Carries out an order signed with both keys: send SOL (kind 1) or close the vault (kind 2), burning the signed amount of a token first if the order says so. The instruction right before it must be the Ed25519 program checking the owner wallet\'s signature of the order. Up to 1 SOL per order.',
         [acct('relayer', true, true, 'Relayer', 'Brings the order on chain, pays the Solana fee and gets the order\'s fee.'), vault,
          acct('destination', true, false, 'Destination', 'Where the SOL goes; it must be the destination written in the order.'),
@@ -67,13 +67,13 @@ const idl = {
           arg('burnMint', key, 'Token to burn (all zeros for no burn)', true), arg('burn', u64, 'Tokens to burn'),
           arg('signature', bytes(2420), 'ML-DSA-44 signature', true),
         ],
-        'Run two-signature order', 'Order ${data.number} from BloxVault ${accounts.vault} to ${data.orderDestination}, signed with the owner wallet and ML-DSA-44 and checked on chain'),
+        'Run two-signature order', 'Order ${data.number} from vault ${accounts.vault} to ${data.orderDestination}, signed with the owner wallet and ML-DSA-44 and checked on chain'),
     ],
   },
 }
 
 const security = {
-  name: 'BloxVault v2',
+  name: 'Brainblox open relay v2',
   logo: 'https://brainblox.world/icon-512.png',
   description: 'A Solana vault that needs two signatures for every order: the owner wallet (Ed25519) and a post-quantum ML-DSA-44 key (FIPS 204). Any relayer can bring a signed order on chain and earns its fee; this program checks both signatures before any SOL moves.',
   notification: network === 'mainnet' ? 'Not audited. One order moves at most 1 SOL. Keep only what you can afford to lose in a vault.' : 'Test network. Devnet can be reset.',

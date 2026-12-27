@@ -2,7 +2,7 @@
 name = "bloxvault-v2"
 version = "0.1.0"
 edition = "2024"
-description = "BloxVault v2: a Solana vault that needs two signatures for every order, the owner wallet's Ed25519 and an ML-DSA-44 key, brought on chain by any relayer."
+description = "Brainblox open relay v2: a Solana vault that needs two signatures for every order, the owner wallet's Ed25519 and an ML-DSA-44 key, brought on chain by any relayer."
 license = "Apache-2.0"
 
 [lib]

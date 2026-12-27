@@ -1,4 +1,4 @@
-//! BloxVault v2: a Solana vault that needs two signatures for every order.
+//! Brainblox open relay v2: a Solana vault that needs two signatures for every order.
 //!
 //! A vault holds SOL and answers to two keys, locked in when it is made:
 //! - an owner wallet (Ed25519), the kind of key every Solana wallet has, and
@@ -60,7 +60,7 @@ program_entrypoint!(process, 8);
 
 // Read by explorers and by `solana-verify`.
 solana_security_txt::security_txt! {
-    name: "BloxVault v2",
+    name: "Brainblox open relay v2",
     project_url: "https://brainblox.world",
     contacts: "link:https://github.com/anontzi/bloxvault-bounty/issues,twitter:@brainbloxsol",
     policy: "https://github.com/anontzi/bloxvault-bounty/blob/main/SECURITY.md",

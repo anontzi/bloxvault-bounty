@@ -1,10 +1,18 @@
-# BloxVault v2 bounty
+# Brainblox open relay v2 bounty
 
 A Solana vault that needs two signatures for every order: your wallet's and a post-quantum ML-DSA-44 key's.
 For the bounty we will publish the wallet's private key and let anyone try to move the funds without the second one.
 
-**Status:** program, SDK and 70 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); not deployed yet. The bounty is [not open yet](BOUNTY.md).
+**Status:** program, SDK and 70 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); live on Solana mainnet (small internal tests passed, upgrade authority not revoked yet). The bounty is [not open yet](BOUNTY.md).
 Not audited.
+
+## Program address
+
+Solana mainnet: [`B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK`](https://explorer.solana.com/address/B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK)
+
+- Build: 296,416 bytes, `cargo build-sbf --arch v3 --features mainnet`, sha256 `5efbb9a62fbeee4b156c9a9a76dc01ed19276006df15f6fa7ea25602236ead5e` (check with `solana program dump` and `shasum -a 256`). It is not a `solana-verify` build, so the explorer shows no "verified" badge.
+- The IDL and security.txt are written on chain as program metadata.
+- The upgrade authority is still set. It is revoked before the bounty opens; check it with `node sdk/immutable.mjs <program id>`.
 
 ## How it works
 
