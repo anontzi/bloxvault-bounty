@@ -13,7 +13,7 @@ import {
 } from '@solana/kit'
 import {
   newKey, walletFromSecret, vaultFor, encodeOrder, signOrder, signWallet, walletMessage, ed25519Ix, createVaultIxs, executeIx, executeIxs,
-  readVault, NETWORK, KIND, ERRORS, SIGNATURE_LEN, ORDER_LEN, SYSTEM_PROGRAM, INSTRUCTIONS_SYSVAR,
+  readVault, decodeOrder, NETWORK, KIND, ERRORS, SIGNATURE_LEN, ORDER_LEN, SYSTEM_PROGRAM, INSTRUCTIONS_SYSVAR,
 } from '../sdk/index.mjs'
 import { programDataAddressOf, upgradeAuthorityOf } from '../sdk/immutable.mjs'
 
@@ -232,4 +232,38 @@ test('immutability check: reads the upgrade authority of a deployed program', as
   data[12] = 1; data.set(enc.encode(boss), 13)
   assert.equal(upgradeAuthorityOf(data), boss, 'authority set = can still be replaced')
   assert.throws(() => upgradeAuthorityOf(new Uint8Array(60)), /ProgramData/)
+})
+
+// ---- The destination an ML-DSA-44 signature names is where the money goes ----
+
+test('an attacker holding a fully signed order and the public wallet key can not send the money anywhere else', async () => {
+  const m = newKey(new Uint8Array(32).fill(31)), w = walletFromSecret(new Uint8Array(32).fill(32))
+  const { vault: v } = await makeVault(m.publicKey, w, SOL / 20n)
+  const attacker = await generateKeyPairSigner(); svm.airdrop(attacker.address, lamports(SOL / 100n))
+  const d1 = await newDest(), d2 = await newDest(), evil = attacker.address
+  const next = () => state(v).next
+  const ord = (o = {}) => encodeOrder({ network: NETWORK.devnet, program, vault: v, number: next(), expires: now() + 600n, kind: KIND.send, destination: d1, amount: SOL / 100n, fee: FEE, ...o })
+  const ixs = (o, sig, dest) => [
+    ed25519Ix({ walletPublicKey: w.publicKey, walletSignature: signWallet(o, w.secret), message: walletMessage(o) }),
+    executeIx({ program, executor: attacker, vault: v, destination: dest ?? decodeOrder(o).destination, order: o, signature: sig }),
+  ]
+  const o = ord(), sig = signOrder(o, m.secretKey)
+  const refusedAs = async (name, tx, want) => {
+    const before = balance(v), r = await send(attacker, tx)
+    assert.equal(r.ok, false, `${name}: it ran`); assert.equal(r.code, ERR[want], `${name}: got ${ERRORS[r.code] ?? r.err}`); assert.equal(balance(v), before)
+  }
+  await refusedAs('destination changed, wallet re-signed', ixs(ord({ destination: evil }), sig), 'BadSignature')
+  await refusedAs('destination changed, forged ML-DSA key', ixs(ord({ destination: evil }), signOrder(ord({ destination: evil }), newKey(new Uint8Array(32).fill(99)).secretKey)), 'BadSignature')
+  await refusedAs('another destination account passed', ixs(o, sig, evil), 'WrongDestination')
+  await refusedAs('amount raised', ixs(ord({ amount: SOL / 50n }), sig), 'BadSignature')
+  await refusedAs('fee raised', ixs(ord({ fee: FEE * 20n }), sig), 'BadSignature')
+  await refusedAs('later number', ixs(ord({ number: next() + 1n }), sig), 'WrongOrderNumber')
+  const d0 = balance(d1), v0 = balance(v), a0 = balance(attacker.address)
+  assert.ok((await send(attacker, ixs(o, sig))).ok)
+  assert.equal(balance(d1) - d0, SOL / 100n, 'destination 1 gets exactly the amount')
+  assert.equal(v0 - balance(v), SOL / 100n + FEE, 'the vault pays exactly amount + fee')
+  assert.ok(balance(attacker.address) - a0 <= FEE, 'the relayer gets at most the signed fee')
+  const o2 = ord({ destination: d2, amount: SOL / 200n })
+  assert.ok((await send(attacker, ixs(o2, signOrder(o2, m.secretKey)))).ok)
+  assert.equal(balance(d2), SOL / 200n); assert.equal(balance(d1) - d0, SOL / 100n)
 })

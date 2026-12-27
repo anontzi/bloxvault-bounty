@@ -2,7 +2,7 @@
 
 This is our own line-by-line review of `program/src/lib.rs` before the devnet deploy. It is **not** a third-party
 audit. Every point below has a test in `tests/vault.test.mjs` that runs against the built program in LiteSVM
-(56 tests, all passing).
+(57 tests, all passing).
 
 ## What we checked
 
