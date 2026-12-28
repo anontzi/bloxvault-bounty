@@ -1,6 +1,7 @@
 // Is a deployed program immutable? A program on Solana's upgradeable loader can be replaced by whoever holds its
 // upgrade authority, so "nobody can change it" only holds once that authority is revoked (set to none).
 //   node sdk/immutable.mjs <program id> [rpc url]
+import { pathToFileURL } from 'node:url'
 import { getAddressDecoder } from '@solana/kit'
 
 /** Program account layout: u32 = 2, then the ProgramData address. ProgramData: u32 = 3, u64 slot, Option<address>. */
@@ -28,7 +29,7 @@ const account = async (url, a) => {
   return Uint8Array.from(Buffer.from(res.value.data[0], 'base64'))
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [program, url = 'https://api.mainnet-beta.solana.com'] = process.argv.slice(2)
   if (!program) { console.error('usage: node sdk/immutable.mjs <program id> [rpc url]'); process.exit(2) }
   const pd = programDataAddressOf(await account(url, program))
