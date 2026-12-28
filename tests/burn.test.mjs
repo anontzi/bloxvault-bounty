@@ -8,6 +8,7 @@ import {
   generateKeyPairSigner, createTransactionMessage, setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash,
   setTransactionMessageConfig, appendTransactionMessageInstructions, signTransactionMessageWithSigners, pipe, lamports, getAddressEncoder,
 } from '@solana/kit'
+import * as token2022 from '@solana-program/token-2022'
 import {
   newKey, walletFromSecret, vaultFor, encodeOrder, signOrder, signWallet, walletMessage, ed25519Ix, createVaultIxs, executeIx, executeIxs,
   readVault, NETWORK, KIND, ERRORS, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, ORDER_LEN,
@@ -42,6 +43,31 @@ async function send(signer, ixs) {
 const balance = a => svm.getBalance(a) ?? 0n
 const now = () => svm.getClock().unixTimestamp
 const tokens = a => { const d = svm.getAccount(a)?.data; return d && d.length ? new DataView(d.buffer, d.byteOffset).getBigUint64(64, true) : null }
+function withheldTokens(account) {
+  const d = svm.getAccount(account)?.data
+  if (!d || d.length <= 165) return null
+
+  // Token-2022 account extensions: account-type byte follows the 165-byte base.
+  let offset = d[165] === 2 ? 166 : 165
+
+  while (offset + 4 <= d.length) {
+    const view = new DataView(d.buffer, d.byteOffset + offset)
+    const type = view.getUint16(0, true)
+    const length = view.getUint16(2, true)
+    offset += 4
+
+    if (type === 0 || length === 0) break
+    if (offset + length > d.length) break
+
+    // ExtensionType.TransferFeeAmount = 2; withheld amount is u64.
+    if (type === 2 && length === 8) {
+      return new DataView(d.buffer, d.byteOffset + offset).getBigUint64(0, true)
+    }
+    offset += length
+  }
+  return null
+}
+
 const supply = m => new DataView(svm.getAccount(m).data.buffer, svm.getAccount(m).data.byteOffset).getBigUint64(36, true)
 const nextNumber = v => readVault(svm.getAccount(v)?.data).next
 
@@ -59,6 +85,122 @@ function setTokens(account, mint, owner, amount, tokenProgram) {
   new DataView(d.buffer).setBigUint64(64, amount, true)
   d[108] = 1
   svm.setAccount({ address: account, lamports: lamports(2_039_280n), data: d, programAddress: tokenProgram, executable: false, space: 165n })
+}
+
+async function setupTransferFeeVault(seed, held) {
+  const ml = newKey(new Uint8Array(32).fill(seed))
+  const { vault, bump } = await vaultFor(program, ml.publicKey, wallet.publicKey)
+  const created = await send(payer, createVaultIxs({
+    program, payer, vault, bump,
+    mldsaPublicKey: ml.publicKey,
+    walletPublicKey: wallet.publicKey,
+  }))
+  assert.ok(created.ok, created.logs)
+  svm.airdrop(vault, lamports(SOL / 2n))
+
+  const mintSigner = await generateKeyPairSigner()
+  const feeAuthority = await generateKeyPairSigner()
+  const mint = mintSigner.address
+
+  const transferFeeConfig = token2022.extension('TransferFeeConfig', {
+    transferFeeConfigAuthority: feeAuthority.address,
+    withdrawWithheldAuthority: feeAuthority.address,
+    withheldAmount: 0n,
+    olderTransferFee: {
+      epoch: 0n,
+      maximumFee: 10_000_000_000n,
+      transferFeeBasisPoints: 1000,
+    },
+    newerTransferFee: {
+      epoch: 0n,
+      maximumFee: 10_000_000_000n,
+      transferFeeBasisPoints: 1000,
+    },
+  })
+
+  // 278 bytes: base mint plus TransferFeeConfig extension and TLV data.
+  svm.setAccount({
+    address: mint,
+    lamports: lamports(SOL / 100n),
+    data: new Uint8Array(278),
+    programAddress: TOKEN_2022_PROGRAM,
+    executable: false,
+    space: 278n,
+  })
+
+  const mintInit = [
+    ...token2022.getPreInitializeInstructionsForMintExtensions(
+      mint, [transferFeeConfig],
+    ),
+    token2022.getInitializeMintInstruction({
+      mint,
+      decimals: 6,
+      mintAuthority: feeAuthority.address,
+    }),
+    ...token2022.getPostInitializeInstructionsForMintExtensions(
+      mint, feeAuthority, [transferFeeConfig],
+    ),
+  ]
+  const mintResult = await send(payer, mintInit)
+  assert.ok(mintResult.ok, mintResult.logs)
+
+  const feeAmountExtension = token2022.extension('TransferFeeAmount', {
+    withheldAmount: 0n,
+  })
+  const tokenSize = token2022.getTokenSize([feeAmountExtension])
+
+  async function createFeeTokenAccount(owner) {
+    const account = (await generateKeyPairSigner()).address
+    svm.setAccount({
+      address: account,
+      lamports: lamports(SOL / 100n),
+      data: new Uint8Array(tokenSize),
+      programAddress: TOKEN_2022_PROGRAM,
+      executable: false,
+      space: BigInt(tokenSize),
+    })
+
+    const instructions = [
+      token2022.getInitializeAccount3Instruction({
+        account,
+        mint,
+        owner,
+      }),
+      ...token2022.getPostInitializeInstructionsForTokenExtensions(
+        account, owner, [feeAmountExtension],
+      ),
+    ]
+    const result = await send(payer, instructions)
+    assert.ok(result.ok, result.logs)
+    return account
+  }
+
+  const vaultToken = await createFeeTokenAccount(vault)
+  const destination = await generateKeyPairSigner()
+  const destinationToken = await createFeeTokenAccount(destination.address)
+
+  const mintResult2 = await send(payer, [
+    token2022.getMintToInstruction({
+      mint,
+      token: vaultToken,
+      mintAuthority: feeAuthority,
+      amount: held,
+    }),
+  ])
+  assert.ok(mintResult2.ok, mintResult2.logs)
+
+  assert.equal(tokens(vaultToken), held)
+  assert.equal(withheldTokens(vaultToken), 0n)
+
+  return {
+    ml,
+    vault,
+    mint,
+    vaultToken,
+    destination: destination.address,
+    destinationToken,
+    tokenProgram: TOKEN_2022_PROGRAM,
+  }
 }
 
 async function setup(tokenProgram, seed, held) {
@@ -198,6 +340,40 @@ test('a close burns 690, sends the rest of the tokens to the destination, and th
   assert.equal(svm.getAccount(v.vault).data.length, 16)
 })
 
+test('Token-2022 TransferFee: close transfers net tokens and records withheld fee', async () => {
+  const held = 6900n * UNIT
+  const burn = 690n * UNIT
+  const remaining = held - burn
+  const expectedFee = remaining / 10n
+  const expectedNet = remaining - expectedFee
+
+  const v = await setupTransferFeeVault(33, held)
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+  })
+
+  assert.ok(result.ok, result.logs)
+  assert.equal(tokens(v.vaultToken), null, 'vault token account must be closed')
+  assert.equal(tokens(v.destinationToken), expectedNet, 'destination receives net amount')
+  assert.equal(
+    withheldTokens(v.destinationToken),
+    expectedFee,
+    'destination account records the withheld transfer fee',
+  )
+  assert.equal(
+    supply(v.mint),
+    held - burn,
+    'only the explicit burn reduces mint supply',
+  )
+  assert.equal(nextNumber(v.vault), 1n)
+})
+
 test('a close with tokens left needs the destination\'s own token account, not anyone else\'s', async () => {
   const v = await setup(TOKEN_2022_PROGRAM, 30, 6900n * UNIT)
   const dest = (await generateKeyPairSigner()).address
@@ -227,6 +403,79 @@ test('an order without a burn runs without any token accounts', async () => {
   const r = await run(v, orderFor(v, { destination: dest, burn: 0n, burnMint: null }), { burnAccounts: null })
   assert.ok(r.ok, r.logs)
   assert.equal(balance(dest), SOL / 10n)
+})
+
+
+test('a no-burn close preserves the vault token account and the owner can recover it after recreating the vault', async () => {
+  const v = await setup(TOKEN_2022_PROGRAM, 36, 6900n * UNIT)
+  const dest = (await generateKeyPairSigner()).address
+  const destToken = (await generateKeyPairSigner()).address
+
+  setTokens(destToken, v.mint, dest, 0n, TOKEN_2022_PROGRAM)
+
+  // Close without burning tokens.
+  const closeWithoutBurn = encodeOrder({
+    network: NETWORK.devnet,
+    program,
+    vault: v.vault,
+    number: 0n,
+    expires: now() + 600n,
+    kind: KIND.close,
+    destination: dest,
+    amount: 0n,
+    fee: 1_000_000n,
+    burnMint: null,
+    burn: 0n,
+  })
+
+  const first = await run(v, closeWithoutBurn, { burnAccounts: null })
+  assert.ok(first.ok, first.logs)
+
+  // The SOL vault is closed, but its token account remains.
+  assert.equal(readVault(svm.getAccount(v.vault).data).state, 'closed')
+  assert.equal(tokens(v.vaultToken), 6900n * UNIT)
+  assert.ok(svm.getAccount(v.vaultToken), 'token account must remain')
+
+  // Recreate the same vault using the same public keys.
+  const { bump } = await vaultFor(program, v.ml.publicKey, wallet.publicKey)
+
+  const remake = await send(
+    payer,
+    createVaultIxs({
+      program,
+      payer,
+      vault: v.vault,
+      bump,
+      mldsaPublicKey: v.ml.publicKey,
+      walletPublicKey: wallet.publicKey,
+    }),
+  )
+
+  assert.ok(remake.ok, remake.logs)
+  assert.equal(nextNumber(v.vault), 1n)
+
+  // Close again, burn 690 tokens and return the remaining balance.
+  const secondClose = orderFor(v, {
+    number: 1n,
+    destination: dest,
+    kind: KIND.close,
+    amount: 0n,
+    burn: 690n * UNIT,
+  })
+
+  const second = await run(v, secondClose, {
+    destinationToken: destToken,
+  })
+
+  assert.ok(second.ok, second.logs)
+
+  assert.equal(tokens(destToken), 6210n * UNIT)
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length ?? 0, 0)
+  assert.equal(
+    supply(v.mint),
+    1_000_000_000n * UNIT - 690n * UNIT,
+  )
+  assert.equal(readVault(svm.getAccount(v.vault).data).state, 'closed')
 })
 
 test('app rules: fee 0.001 SOL + 0.1%, burn 69, first deposit 690, warn at 207', async () => {
