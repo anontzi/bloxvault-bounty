@@ -1,9 +1,9 @@
 # Brainblox open relay v2 bounty
 
 A Solana vault that needs two signatures for every order: your wallet's and a post-quantum ML-DSA-44 key's.
-For the bounty we will publish the wallet's private key and let anyone try to move the funds without the second one.
+For the bounty we published the wallet's private key and let anyone try to move the funds without the second one.
 
-**Status:** program, SDK and 70 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); live on Solana mainnet (small internal tests passed, upgrade authority not revoked yet). The bounty is [not open yet](BOUNTY.md).
+**Status:** program, SDK and 70 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); live on Solana mainnet with the upgrade authority revoked. The 10 SOL [bounty is open](BOUNTY.md) (vault `481vf6LCjy6oDCijytGQ38pqGxH6wAWxkVtLAxUQ7y3C`).
 Not audited.
 
 ## Program address
@@ -12,7 +12,7 @@ Solana mainnet: [`B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK`](https://explore
 
 - Verified build: built in Docker with `solana-verify` (Solana 4.2.0, `--arch v3`, `--features mainnet`) from commit `a434a0c0a30dcb245fac2999540cc9a94d2e48f8`, hash `0f4a569a29db68f0e72d1c202fa0ae6f7264f6c38b0adc4eff35e32f996af3bf`. The on-chain hash matches; check it at [verify.osec.io](https://verify.osec.io/status/B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK) or build it yourself: `solana-verify verify-from-repo --program-id B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK https://github.com/anontzi/bloxvault-bounty --commit-hash cbceca03330df80309d667e6c10f6d3a789695c4 --library-name bloxvault_v2 --mount-path program --base-image solanafoundation/solana-verifiable-build:4.2.0 --arch v3 -- --features mainnet`.
 - The IDL and security.txt are written on chain as program metadata.
-- The upgrade authority is still set. It is revoked before the bounty opens; check it with `node sdk/immutable.mjs <program id>`.
+- The upgrade authority is revoked, so the program can never change; check it with `node sdk/immutable.mjs <program id>`.
 
 ## How it works
 
@@ -34,7 +34,7 @@ moves: not with a leaked wallet key, and not with the ML-DSA-44 key alone.
 | Signatures | Ed25519 (64 bytes, via Solana's Ed25519 program) + ML-DSA-44 (2,420 bytes, in the program) |
 | Transaction | about 3,040 bytes, a v1 transaction |
 | Compute | about 276,000 units per order |
-| Vault account | 20,624 bytes, rent about 0.053 SOL, back to you when you close |
+| Vault account | 20,624 bytes, rent about 0.0534 SOL at the current mainnet rate, back to you when you close |
 | Orders | send SOL, close; no limit per order |
 
 ## Repo

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-28 (bounty open)
+
+- The upgrade authority of the mainnet program is revoked: the program is final, nobody can change it (`node sdk/immutable.mjs B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK`).
+- The 10 SOL bounty is open on vault `481vf6LCjy6oDCijytGQ38pqGxH6wAWxkVtLAxUQ7y3C`, with the owner wallet's private key published in BOUNTY.md. Before opening, a vault with 1 SOL was withdrawn on mainnet with a valid wallet and ML-DSA-44 signature, and the same order sent again was refused (`WrongOrderNumber`).
+
 ## 2026-12-28 (no limit per order)
 
 - Mainnet upgraded to this version as a verified build: commit `a434a0c0`, hash `0f4a569a...96af3bf`, verified at verify.osec.io; IDL and security.txt rewritten on chain. Earlier verified build (commit `cbceca03`, hash `9f7ea56e...d332d`) is replaced.
