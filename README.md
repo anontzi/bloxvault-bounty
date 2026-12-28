@@ -32,7 +32,7 @@ moves: not with a leaked wallet key, and not with the ML-DSA-44 key alone.
 |---|---|
 | Order | 182 bytes ([ORDER.md](ORDER.md)) |
 | Signatures | Ed25519 (64 bytes, via Solana's Ed25519 program) + ML-DSA-44 (2,420 bytes, in the program) |
-| Transaction | about 3,040 bytes, a v1 transaction |
+| Transaction | about 3,100 bytes (up to about 3,250 with a token burn), a v1 transaction |
 | Compute | about 276,000 units per order |
 | Vault account | 20,624 bytes, rent about 0.0534 SOL at the current mainnet rate, back to you when you close |
 | Orders | send SOL, close; no limit per order |

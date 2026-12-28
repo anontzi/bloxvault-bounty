@@ -44,7 +44,7 @@ instruction 1: BloxVault v2      accounts: executor (signer, writable), vault (w
                                  a close that leaves some of the token, then: the destination's own token account (writable)
 ```
 
-It is about 3,260 bytes, so it goes in a v1 transaction (up to 4,096 bytes). `sdk/index.mjs` builds both
+It is about 3,100 bytes (up to about 3,250 when the order burns tokens or moves a token), so it goes in a v1 transaction (up to 4,096 bytes). `sdk/index.mjs` builds both
 instructions with `executeIxs`.
 
 ## Checks, in order
