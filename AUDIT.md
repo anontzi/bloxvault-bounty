@@ -42,7 +42,7 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
 - **Non-canonical bumps.** The same two keys can make a second vault at another bump. It is a separate account; an
   order names one vault address, so it can not run on the other.
 - **Replacing the program.** Whoever holds a program's upgrade authority can swap its code, which would void every
-  rule above. Before the bounty opens it must be revoked; `node sdk/immutable.mjs <program id>` reads it from the chain
-  and exits with an error while someone can still replace the program.
+  rule above. On mainnet it is revoked, so the program can never change; `node sdk/immutable.mjs <program id>` reads it from
+  the chain and exits with an error while someone can still replace the program.
 - **Not covered here:** Solana itself (Ed25519 transactions, BLS consensus), the `solana-ml-dsa` crate's own
   correctness, and key handling on the owner's side.

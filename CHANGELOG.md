@@ -2,6 +2,7 @@
 
 ## 2026-12-28 (bounty open)
 
+- AUDIT.md: the note on replacing the program now says the upgrade authority is revoked on mainnet, instead of that it must be revoked before the bounty opens.
 - The upgrade authority of the mainnet program is revoked: the program is final, nobody can change it (`node sdk/immutable.mjs B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK`).
 - The 10 SOL bounty is open on vault `481vf6LCjy6oDCijytGQ38pqGxH6wAWxkVtLAxUQ7y3C`, with the owner wallet's private key published in BOUNTY.md. Before opening, a vault with 1 SOL was withdrawn on mainnet with a valid wallet and ML-DSA-44 signature, and the same order sent again was refused (`WrongOrderNumber`).
 
