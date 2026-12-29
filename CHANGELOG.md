@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-29
+
+- README: the `solana-verify verify-from-repo` command still pinned the earlier commit `cbceca03`; it now pins `a434a0c0`, the source of the program on mainnet. Program unchanged.
+
 ## 2026-12-28 (bounty open)
 
 - README and ORDER.md now agree on the transaction size, measured from the tests: about 3,100 bytes for a SOL order, up to about 3,250 when the order burns tokens or moves a token (limit 4,096).
