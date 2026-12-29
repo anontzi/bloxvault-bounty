@@ -40,6 +40,16 @@ async function send(signer, ixs) {
   return { ok: true, cu: res.computeUnitsConsumed(), logs: res.logs().join('\n') }
 }
 const refused = (r, name) => { assert.equal(r.ok, false, 'should be refused'); assert.equal(r.code, ERR[name], `expected ${name}, got ${ERRORS[r.code] ?? r.err}\n${r.logs}`) }
+/**
+ * A refusal by Solana itself rather than by the vault program. The four tests that use this prove nothing
+ * unless the attacker program really ran: a program that failed to load also fails the transaction and also
+ * leaves the vault untouched, so `ok === false` plus `moved === 0` holds either way.
+ */
+const refusedBySolana = (r, what) => {
+  assert.equal(r.ok, false, 'should be refused')
+  assert.ok(!/Unsupported program id/.test(r.logs ?? ''),
+    `the attacker program did not load, so "${what}" proved nothing: run npm run build:attacker\n${r.logs}`)
+}
 const balance = a => svm.getBalance(a) ?? 0n
 const now = () => svm.getClock().unixTimestamp
 const state = v => readVault(svm.getAccount(v)?.data)
@@ -76,7 +86,8 @@ before(async () => {
 
 const ATK=new URL('./attacker/target/deploy/attacker.so', import.meta.url).pathname
 let atk
-test('setup attacker', async()=>{ atk=(await generateKeyPairSigner()).address; svm.addProgramFromFile(atk, ATK) })
+test('setup attacker', async()=>{ assert.ok(existsSync(ATK), `no attacker program at ${ATK}: run npm run build:attacker`)
+  atk=(await generateKeyPairSigner()).address; svm.addProgramFromFile(atk, ATK) })
 const wrap=(ixs,mode)=>{ const e=ixs[ixs.length-1]; const data=new Uint8Array(1+e.data.length); data[0]=mode; data.set(e.data,1)
   return [...ixs.slice(0,-1), {programAddress:atk, accounts:[{address:program,role:0}, ...e.accounts, {address:'11111111111111111111111111111111',role:0}], data}] }
 const tryIt=async(ixs)=>{ const b=balance(vault), n=state(vault).next; const r=await send(executor,ixs); return {r, moved:b-balance(vault), n:state(vault).next-n} }
@@ -84,8 +95,8 @@ const wrongKey=newKey(new Uint8Array(32).fill(99))
 test('CPI, wallet key only: refused', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o,wrongKey),0)); refused(x.r,'BadSignature'); assert.equal(x.moved,0n) })
 test('CPI, no wallet signature: refused', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o).slice(1),0)); refused(x.r,'NoWalletSignature'); assert.equal(x.moved,0n) })
 test('CPI, one real order called twice in one instruction: refused as a whole', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),1)); refused(x.r,'WrongOrderNumber'); assert.equal(x.moved,0n) })
-test('another program takes lamports from the vault directly: refused by Solana', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),2)); assert.equal(x.r.ok,false); console.log('  ',x.r.err.slice(0,120)); assert.equal(x.moved,0n) })
-test('another program rewrites the owner in the vault: refused by Solana', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),3)); assert.equal(x.r.ok,false); console.log('  ',x.r.err.slice(0,120)); assert.equal(state(vault).owner,wallet.address) })
+test('another program takes lamports from the vault directly: refused by Solana', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),2)); refusedBySolana(x.r,'takes lamports from the vault directly'); console.log('  ',x.r.err.slice(0,120)); assert.equal(x.moved,0n) })
+test('another program rewrites the owner in the vault: refused by Solana', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),3)); refusedBySolana(x.r,'rewrites the owner in the vault'); console.log('  ',x.r.err.slice(0,120)); assert.equal(state(vault).owner,wallet.address) })
 test('CPI with a real order: runs exactly once, exactly as signed', async()=>{ const d=await newDest(); const o=order({destination:d}); const x=await tryIt(wrap(both(o),0)); assert.ok(x.r.ok,x.r.logs); assert.equal(x.moved,SOL/10n+FEE); assert.equal(balance(d),SOL/10n); assert.equal(x.n,1n) })
 test('relayer = destination, and executor-paid fee: totals add up', async()=>{ const o=order({destination:executor.address}); const x=await tryIt(both(o)); assert.ok(x.r.ok,x.r.logs); assert.equal(x.moved,SOL/10n+FEE) })
 test('amount + fee overflow u64: refused', async()=>{ const o=order({destination:await newDest(),amount:2n**64n-1n,fee:2n}); refused((await tryIt(both(o))).r,'TooBig') })
@@ -96,8 +107,8 @@ test('second vault at another bump: an order for one never runs on the other', a
   const r=await send(payer,createVaultIxs({program,payer,vault:v2,bump:b2,mldsaPublicKey:mldsa.publicKey,walletPublicKey:wallet.publicKey})); assert.ok(r.ok,r.logs); svm.airdrop(v2,lamports(SOL)); const o=order({destination:await newDest(),number:0n}); const ixs=both(o); const e=ixs[1]; e.accounts=e.accounts.map(a=>a.address===vault?{...a,address:v2}:a); refused(await send(executor,ixs),'WrongVault') })
 test('300 single-bit flips of a valid ML-DSA-44 signature, on chain: all refused', async()=>{ const o=order({destination:await newDest()}); const [e,x]=both(o); const b=balance(vault); for(let k=0;k<300;k++){ const data=x.data.slice(); const bit=Math.floor(k*2420*8/300)+(k%7); data[1+ORDER_LEN+(bit>>3)]^=1<<(bit&7); refused(await send(executor,[e,{...x,data}]),'BadSignature') } assert.equal(balance(vault),b); assert.ok((await send(executor,[e,x])).ok,'and the untouched one runs') })
 
-test('another program asks the System program to transfer from the vault: refused', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),4)); assert.equal(x.r.ok,false); assert.equal(x.moved,0n) })
-test('another program asks the System program to take over the vault: refused', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),5)); assert.equal(x.r.ok,false); assert.equal(x.moved,0n); assert.equal(svm.getAccount(vault).programAddress,program) })
+test('another program asks the System program to transfer from the vault: refused', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),4)); refusedBySolana(x.r,'System transfer from the vault'); assert.equal(x.moved,0n) })
+test('another program asks the System program to take over the vault: refused', async()=>{ const o=order({destination:await newDest()}); const x=await tryIt(wrap(both(o),5)); refusedBySolana(x.r,'System assign of the vault'); assert.equal(x.moved,0n); assert.equal(svm.getAccount(vault).programAddress,program) })
 test('destination is the vault itself: nothing leaves', async()=>{ const o=order({destination:vault}); const b=balance(vault); const r=await send(executor,both(o)); assert.ok(balance(vault)>=b-FEE,'only the fee may leave') })
 test('random mutations of a valid transaction: the vault never loses a lamport it was not signed for', async()=>{
   // Deterministic pseudo-random: flip bytes in any instruction, drop, duplicate or swap instructions, swap accounts.
