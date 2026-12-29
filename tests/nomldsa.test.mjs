@@ -24,7 +24,13 @@ const FEE = 1_000_000n
 const ERR = Object.fromEntries(ERRORS.map((n, i) => [n, i]))
 const hex = b => Buffer.from(b).toString('hex')
 const unhex = h => Uint8Array.from(Buffer.from(h, 'hex'))
-const ref = (...args) => execFileSync('python3', ['-I', REF, ...args], { encoding: 'utf8' }).trim()
+const PROJECT_PYTHON = new URL('../.venv/bin/python', import.meta.url).pathname
+const PYTHON = existsSync(PROJECT_PYTHON)
+  ? PROJECT_PYTHON
+  : (process.env.VIRTUAL_ENV
+      ? `${process.env.VIRTUAL_ENV}/bin/python`
+      : 'python3')
+const ref = (...args) => execFileSync(PYTHON, ['-I', REF, ...args], { encoding: 'utf8' }).trim()
 
 let svm, program, payer, executor, mldsa, wallet, vault, bump
 
