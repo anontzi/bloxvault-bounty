@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { LiteSVM, FailedTransactionMetadata } from 'litesvm'
 import {
+  AccountRole,
   generateKeyPairSigner, createTransactionMessage, setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash,
   setTransactionMessageConfig, appendTransactionMessageInstructions, signTransactionMessageWithSigners, pipe, lamports, getAddressEncoder,
 } from '@solana/kit'
@@ -15,6 +16,14 @@ import {
 } from '../sdk/index.mjs'
 
 const SO = new URL('../program/target/deploy/bloxvault_v2.so', import.meta.url).pathname
+const HOOK_SO = new URL(
+  './transfer-hook/target/deploy/transfer_hook_fixture.so',
+  import.meta.url,
+).pathname
+
+const HOOK_EXECUTE_DISCRIMINATOR = new Uint8Array([
+  105, 37, 101, 197, 75, 251, 102, 26,
+])
 const SOL = 1_000_000_000n
 const UNIT = 1_000_000n // 6 decimals
 const ERR = Object.fromEntries(ERRORS.map((n, i) => [n, i]))
@@ -33,9 +42,15 @@ async function send(signer, ixs) {
   const res = svm.sendTransaction(await signTransactionMessageWithSigners(msg))
   svm.expireBlockhash()
   if (res instanceof FailedTransactionMetadata) {
-    const logs = res.meta().logs().join('\n')
+    const meta = res.meta()
+    const logs = meta.logs().join('\n')
+
     const m = logs.match(/custom program error: 0x([0-9a-f]+)/)
-    return { ok: false, code: m ? parseInt(m[1], 16) : null, logs }
+    return {
+      ok: false,
+      code: m ? parseInt(m[1], 16) : null,
+      logs,
+    }
   }
   return { ok: true, cu: res.computeUnitsConsumed(), logs: res.logs().join('\n') }
 }
@@ -78,6 +93,34 @@ function makeMint(mint, tokenProgram, total) {
   d[45] = 1
   svm.setAccount({ address: mint, lamports: lamports(SOL / 100n), data: d, programAddress: tokenProgram, executable: false, space: 82n })
 }
+function setHookTokenAccount(account, mint, owner, amount) {
+  const data = token2022.getTokenEncoder().encode({
+    mint,
+    owner,
+    amount,
+    delegate: null,
+    state: token2022.AccountState.Initialized,
+    isNative: null,
+    delegatedAmount: 0n,
+    closeAuthority: null,
+    extensions: [
+      token2022.extension('ImmutableOwner', {}),
+      token2022.extension('TransferHookAccount', {
+        transferring: false,
+      }),
+    ],
+  })
+
+  svm.setAccount({
+    address: account,
+    lamports: lamports(2_039_280n),
+    data,
+    programAddress: TOKEN_2022_PROGRAM,
+    executable: false,
+    space: BigInt(data.length),
+  })
+}
+
 function setTokens(account, mint, owner, amount, tokenProgram) {
   const d = new Uint8Array(165)
   d.set(enc.encode(mint), 0)
@@ -100,6 +143,10 @@ async function setupTransferFeeVault(seed, held) {
 
   const mintSigner = await generateKeyPairSigner()
   const feeAuthority = await generateKeyPairSigner()
+
+  // feeAuthority is also the transaction fee payer for MintTo.
+  svm.airdrop(feeAuthority.address, lamports(SOL))
+
   const mint = mintSigner.address
 
   const transferFeeConfig = token2022.extension('TransferFeeConfig', {
@@ -215,6 +262,188 @@ async function setup(tokenProgram, seed, held) {
   setTokens(vaultToken, mint, vault, held, tokenProgram)
   return { ml, vault, mint, vaultToken, tokenProgram }
 }
+
+async function setupTransferHookVault(seed, held, mode = 0) {
+  assert.ok(existsSync(HOOK_SO), 'build the Transfer Hook fixture first')
+
+  const ml = newKey(new Uint8Array(32).fill(seed))
+  const { vault, bump } = await vaultFor(
+    program,
+    ml.publicKey,
+    wallet.publicKey,
+  )
+
+  const created = await send(payer, createVaultIxs({
+    program,
+    payer,
+    vault,
+    bump,
+    mldsaPublicKey: ml.publicKey,
+    walletPublicKey: wallet.publicKey,
+  }))
+
+  assert.ok(created.ok, created.logs)
+  svm.airdrop(vault, lamports(SOL / 2n))
+
+  const hookProgram = (await generateKeyPairSigner()).address
+  svm.addProgramFromFile(hookProgram, HOOK_SO)
+
+  const mintSigner = await generateKeyPairSigner()
+  const feeAuthority = await generateKeyPairSigner()
+
+  // feeAuthority is also the transaction fee payer for MintTo.
+  svm.airdrop(feeAuthority.address, lamports(SOL))
+
+  const mint = mintSigner.address
+
+  const transferHook = token2022.extension('TransferHook', {
+    authority: feeAuthority.address,
+    programId: hookProgram,
+  })
+
+  const mintSize = token2022.getMintSize([transferHook])
+
+  svm.setAccount({
+    address: mint,
+    lamports: lamports(SOL / 100n),
+    data: new Uint8Array(mintSize),
+    programAddress: TOKEN_2022_PROGRAM,
+    executable: false,
+    space: BigInt(mintSize),
+  })
+
+  const mintInit = [
+    ...token2022.getPreInitializeInstructionsForMintExtensions(
+      mint,
+      [transferHook],
+    ),
+    token2022.getInitializeMintInstruction({
+      mint,
+      decimals: 6,
+      mintAuthority: feeAuthority.address,
+    }),
+  ]
+
+  const initialized = await send(payer, mintInit)
+  assert.ok(initialized.ok, initialized.logs)
+
+  const vaultToken = (await generateKeyPairSigner()).address
+  const destination = (await generateKeyPairSigner()).address
+  const destinationToken = (await generateKeyPairSigner()).address
+
+  // Initialize empty token accounts; MintTo supplies the actual balance.
+  setHookTokenAccount(vaultToken, mint, vault, 0n)
+  setHookTokenAccount(destinationToken, mint, destination, 0n)
+
+  const minted = await send(feeAuthority, [
+    token2022.getMintToInstruction({
+      mint,
+      token: vaultToken,
+      mintAuthority: feeAuthority,
+      amount: held,
+    }),
+  ])
+
+  assert.ok(minted.ok, `MintTo failed: ${JSON.stringify(minted, (_, v) => typeof v === 'bigint' ? v.toString() : v)}`)
+  assert.equal(tokens(vaultToken), held)
+
+  // Hook fixture state:
+  // byte 0 = mode; bytes 1..8 = successful invocation counter.
+  const hookState = (await generateKeyPairSigner()).address
+  const stateData = new Uint8Array(9)
+  stateData[0] = mode
+
+  svm.setAccount({
+    address: hookState,
+    lamports: lamports(2_039_280n),
+    data: stateData,
+    programAddress: hookProgram,
+    executable: false,
+    space: 9n,
+  })
+
+  const [validationState] =
+    await token2022.findExtraAccountMetaListPda(
+      { mint },
+      { programAddress: hookProgram },
+    )
+
+  const extraMeta = {
+    config: {
+      __kind: 'Literal',
+      address: hookState,
+    },
+    isSigner: false,
+    isWritable: true,
+  }
+
+  // Encoder layout: 12-byte prefix + u32 count + 35-byte records.
+  const encodedMetas =
+    token2022.getExtraAccountMetasEncoder().encode([extraMeta])
+
+  const validationData = new Uint8Array(encodedMetas)
+  const validationView = new DataView(
+    validationData.buffer,
+    validationData.byteOffset,
+    validationData.byteLength,
+  )
+
+  // TLV discriminator is the Execute instruction discriminator.
+  validationData.set(HOOK_EXECUTE_DISCRIMINATOR, 0)
+
+  // TLV value length = u32 count + ExtraAccountMeta records.
+  validationView.setUint32(8, encodedMetas.length - 12, true)
+
+  svm.setAccount({
+    address: validationState,
+    lamports: lamports(2_039_280n),
+    data: validationData,
+    programAddress: hookProgram,
+    executable: false,
+    space: BigInt(validationData.length),
+  })
+
+  const transferHookAccounts = [
+    {
+      address: hookState,
+      role: AccountRole.WRITABLE,
+    },
+    {
+      address: hookProgram,
+      role: AccountRole.READONLY,
+    },
+    {
+      address: validationState,
+      role: AccountRole.READONLY,
+    },
+  ]
+
+  return {
+    ml,
+    vault,
+    mint,
+    vaultToken,
+    destination,
+    destinationToken,
+    tokenProgram: TOKEN_2022_PROGRAM,
+    hookProgram,
+    hookState,
+    validationState,
+    transferHookAccounts,
+  }
+}
+
+function hookCounter(stateAddress) {
+  const data = svm.getAccount(stateAddress)?.data
+  assert.ok(data && data.length >= 9, 'Hook state account missing')
+
+  return new DataView(
+    data.buffer,
+    data.byteOffset,
+    data.byteLength,
+  ).getBigUint64(1, true)
+}
+
 before(async () => {
   assert.ok(existsSync(SO), 'build the program first: npm run build')
   svm = new LiteSVM()
@@ -230,8 +459,26 @@ before(async () => {
 const orderFor = (v, f = {}) => encodeOrder({ network: NETWORK.devnet, program, vault: v.vault, number: 0n, expires: now() + 600n, kind: KIND.send, amount: SOL / 10n, fee: 1_000_000n, burnMint: v.mint, burn: 690n * UNIT, ...f })
 const accountsOf = (v, extra = {}) => ({ vaultToken: v.vaultToken, tokenProgram: v.tokenProgram, ...extra })
 /** Both signatures, as the owner makes them, and the burn accounts the executor adds. */
-const run = (v, o, { burnAccounts = accountsOf(v), destinationToken = null } = {}) =>
-  send(executor, executeIxs({ program, executor, order: o, mldsaSignature: signOrder(o, v.ml.secretKey), walletPublicKey: wallet.publicKey, walletSignature: signWallet(o, wallet.secret), burnAccounts, destinationToken }))
+const run = (
+  v,
+  o,
+  {
+    burnAccounts = accountsOf(v),
+    destinationToken = null,
+    transferHookAccounts = [],
+  } = {},
+) =>
+  send(executor, executeIxs({
+    program,
+    executor,
+    order: o,
+    mldsaSignature: signOrder(o, v.ml.secretKey),
+    walletPublicKey: wallet.publicKey,
+    walletSignature: signWallet(o, wallet.secret),
+    burnAccounts,
+    destinationToken,
+    transferHookAccounts,
+  }))
 
 for (const [name, tp] of [['Token-2022', TOKEN_2022_PROGRAM], ['Token', TOKEN_PROGRAM]]) {
   test(`${name}: a send order burns 690 tokens from the vault and the supply goes down`, async () => {
@@ -484,4 +731,284 @@ test('app rules: fee 0.001 SOL + 0.1%, burn 69, first deposit 690, warn at 207',
   assert.equal(V.appFee(0n), 1_000_000n)
   assert.equal(V.appBurn(6), 69_000_000n)
   assert.deepEqual(V.appTokenLimits(6), { firstDeposit: 690_000_000n, topUpWarning: 207_000_000n })
+})
+
+
+test('Token-2022 Transfer Hook: close succeeds and invokes the Hook', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(37, held, 0)
+
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const beforeSupply = supply(v.mint)
+
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+    transferHookAccounts: v.transferHookAccounts,
+  })
+
+  assert.ok(result.ok, result.logs)
+
+  assert.equal(tokens(v.destinationToken), 6210n * UNIT)
+  assert.equal(supply(v.mint), beforeSupply - 690n * UNIT)
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length ?? 0, 0)
+  assert.equal(hookCounter(v.hookState), 1n)
+  assert.equal(nextNumber(v.vault), 1n)
+})
+
+test('Token-2022 Transfer Hook: rejection rolls back burn and close', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(38, held, 1)
+
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const beforeSupply = supply(v.mint)
+
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+    transferHookAccounts: v.transferHookAccounts,
+  })
+
+  assert.equal(result.ok, false, result.logs)
+
+  // The failed Hook CPI must roll back the preceding burn.
+  assert.equal(tokens(v.vaultToken), held)
+  assert.equal(tokens(v.destinationToken), 0n)
+  assert.equal(supply(v.mint), beforeSupply)
+
+  // The vault and order must remain unchanged.
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length, 175)
+  assert.equal(nextNumber(v.vault), 0n)
+
+  // The fixture rejects before incrementing its counter.
+  assert.equal(hookCounter(v.hookState), 0n)
+})
+
+
+test('Token-2022 Transfer Hook: close with zero remainder skips Hook CPI', async () => {
+  const held = 690n * UNIT
+  const v = await setupTransferHookVault(39, held, 0)
+
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const beforeSupply = supply(v.mint)
+
+  // No destination token or Hook accounts are supplied.
+  const result = await run(v, o)
+
+  assert.ok(result.ok, result.logs)
+
+  // Entire balance is burned.
+  assert.equal(supply(v.mint), beforeSupply - held)
+
+  // Vault token account is closed.
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length ?? 0, 0)
+
+  // Transfer Hook must not execute.
+  assert.equal(hookCounter(v.hookState), 0n)
+
+  assert.equal(nextNumber(v.vault), 1n)
+})
+
+
+test('Token-2022 Transfer Hook: rejects an incorrect Hook program address atomically', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(40, held, 0)
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const fakeProgram = (await generateKeyPairSigner()).address
+
+  // Ensure the substituted account exists so execution reaches program validation.
+  svm.setAccount({
+    address: fakeProgram,
+    lamports: lamports(2_039_280n),
+    data: new Uint8Array(),
+    programAddress: v.hookProgram,
+    executable: false,
+    space: 0n,
+  })
+
+  const accounts = v.transferHookAccounts.map((account, index) =>
+    index === 1 ? { ...account, address: fakeProgram } : { ...account },
+  )
+
+  const beforeSupply = supply(v.mint)
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+    transferHookAccounts: accounts,
+  })
+
+  assert.equal(result.ok, false, result.logs)
+  assert.equal(result.code, ERR.BadTokenAccounts)
+  assert.equal(tokens(v.vaultToken), held)
+  assert.equal(tokens(v.destinationToken), 0n)
+  assert.equal(supply(v.mint), beforeSupply)
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length, 175)
+  assert.equal(nextNumber(v.vault), 0n)
+  assert.equal(hookCounter(v.hookState), 0n)
+})
+
+test('Token-2022 Transfer Hook: rejects an incorrect validation PDA atomically', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(41, held, 0)
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const realValidation = svm.getAccount(v.validationState)
+  assert.ok(realValidation, 'validation account missing')
+
+  const fakeValidation = (await generateKeyPairSigner()).address
+
+  // Correct owner and copied data, but deliberately incorrect PDA address.
+  svm.setAccount({
+    address: fakeValidation,
+    lamports: lamports(2_039_280n),
+    data: new Uint8Array(realValidation.data),
+    programAddress: v.hookProgram,
+    executable: false,
+    space: BigInt(realValidation.data.length),
+  })
+
+  const accounts = v.transferHookAccounts.map((account, index) =>
+    index === 2 ? { ...account, address: fakeValidation } : { ...account },
+  )
+
+  const beforeSupply = supply(v.mint)
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+    transferHookAccounts: accounts,
+  })
+
+  assert.equal(result.ok, false, result.logs)
+  assert.equal(result.code, ERR.BadTokenAccounts)
+  assert.equal(tokens(v.vaultToken), held)
+  assert.equal(tokens(v.destinationToken), 0n)
+  assert.equal(supply(v.mint), beforeSupply)
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length, 175)
+  assert.equal(nextNumber(v.vault), 0n)
+  assert.equal(hookCounter(v.hookState), 0n)
+})
+
+test('Token-2022 Transfer Hook: rejects a validation account with the wrong owner atomically', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(42, held, 0)
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const realValidation = svm.getAccount(v.validationState)
+  assert.ok(realValidation, 'validation account missing')
+
+  const fakeOwner = (await generateKeyPairSigner()).address
+
+  // Keep the expected PDA address but change its account owner.
+  svm.setAccount({
+    ...realValidation,
+    programAddress: fakeOwner,
+  })
+
+  const beforeSupply = supply(v.mint)
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+    transferHookAccounts: v.transferHookAccounts,
+  })
+
+  assert.equal(result.ok, false, result.logs)
+  assert.equal(result.code, ERR.BadTokenAccounts)
+  assert.equal(tokens(v.vaultToken), held)
+  assert.equal(tokens(v.destinationToken), 0n)
+  assert.equal(supply(v.mint), beforeSupply)
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length, 175)
+  assert.equal(nextNumber(v.vault), 0n)
+  assert.equal(hookCounter(v.hookState), 0n)
+})
+
+test('Token-2022 Transfer Hook: rejects a non-executable Hook program atomically', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(44, held, 0)
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const realHookProgram = svm.getAccount(v.hookProgram)
+  assert.ok(realHookProgram, 'Hook program account missing')
+  assert.equal(realHookProgram.executable, true)
+
+  // Preserve the correct program address but remove executable status.
+  svm.setAccount({
+    ...realHookProgram,
+    executable: false,
+  })
+
+  const modifiedHookProgram = svm.getAccount(v.hookProgram)
+  assert.ok(modifiedHookProgram, 'modified Hook program account missing')
+  assert.equal(modifiedHookProgram.executable, false)
+
+  const beforeSupply = supply(v.mint)
+  const result = await run(v, o, {
+    destinationToken: v.destinationToken,
+    transferHookAccounts: v.transferHookAccounts,
+  })
+
+  assert.equal(result.ok, false, result.logs)
+  assert.equal(result.code, ERR.BadTokenAccounts)
+  assert.equal(tokens(v.vaultToken), held)
+  assert.equal(tokens(v.destinationToken), 0n)
+  assert.equal(supply(v.mint), beforeSupply)
+  assert.equal(svm.getAccount(v.vaultToken)?.data?.length, 175)
+  assert.equal(nextNumber(v.vault), 0n)
+  assert.equal(hookCounter(v.hookState), 0n)
+})
+
+test('SDK: rejects more than 12 Transfer Hook accounts', async () => {
+  const held = 6900n * UNIT
+  const v = await setupTransferHookVault(43, held, 0)
+  const o = orderFor(v, {
+    destination: v.destination,
+    kind: KIND.close,
+    amount: 0n,
+  })
+
+  const excessiveAccounts = Array.from({ length: 13 }, () => ({
+    address: v.hookState,
+    role: AccountRole.READONLY,
+  }))
+
+  assert.throws(
+    () => executeIx({
+      program,
+      executor,
+      vault: v.vault,
+      destination: v.destination,
+      order: o,
+      signature: signOrder(o, v.ml.secretKey),
+      burnAccounts: accountsOf(v),
+      destinationToken: v.destinationToken,
+      transferHookAccounts: excessiveAccounts,
+    }),
+    /transferHookAccounts must be an array of at most 12 accounts/,
+  )
 })
