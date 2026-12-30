@@ -6,6 +6,8 @@ For the bounty we published the wallet's private key and let anyone try to move 
 **Status:** program, SDK and 70 tests done (including an attacking program and a random-mutation run), rules modelled in Lean ([proofs](proofs/Execute.lean)), reviewed internally ([AUDIT.md](AUDIT.md)); live on Solana mainnet with the upgrade authority revoked. The 10 SOL [bounty is open](BOUNTY.md) (vault `481vf6LCjy6oDCijytGQ38pqGxH6wAWxkVtLAxUQ7y3C`).
 Not audited.
 
+**TAO vault:** a second bounty vault, for TAO, runs on the same program, at [`3YeJhEvd…5ZDTD`](https://solscan.io/account/3YeJhEvdknfY1fhVaQNQTAjmvs94EfvPGDmgxsT5ZDTD). Its owner wallet key is on the [bounty page](https://brainblox.world/bounty) too.
+
 ## Program address
 
 Solana mainnet: [`B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK`](https://explorer.solana.com/address/B1CSGUVFDyKT6guzH5MbcDFk8bVv2PLmW8dHxtsxJJVK)

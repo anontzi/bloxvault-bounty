@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31
+
+- README: the second bounty vault, for TAO.
+
 ## 2026-12-29
 
 - README: the `solana-verify verify-from-repo` command still pinned the earlier commit `cbceca03`; it now pins `a434a0c0`, the source of the program on mainnet. Program unchanged.
