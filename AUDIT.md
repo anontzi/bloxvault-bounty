@@ -44,5 +44,22 @@ audit. Every point below has a test in `tests/vault.test.mjs` that runs against 
 - **Replacing the program.** Whoever holds a program's upgrade authority can swap its code, which would void every
   rule above. On mainnet it is revoked, so the program can never change; `node sdk/immutable.mjs <program id>` reads it from
   the chain and exits with an error while someone can still replace the program.
+- **The `solana-ml-dsa` crate.** The program pins `ffbadd4` (0.2.0). Cantina has since reviewed that version and the
+  remediations are open, not merged ([blueshift-gg/solana-ml-dsa#9](https://github.com/blueshift-gg/solana-ml-dsa/pull/9)).
+  One of them matters to a program like this one: 0.2.0 does not check a prepared key against the compact key it came
+  from, so a prepared key that is zeroed, filled, or only partly written verifies signatures it should refuse. That PR
+  puts the duty on the consumer: "Programs remain responsible for binding keys to accounts and protecting prepared
+  storage." This program does both, and neither relies on the crate. `lock_vault` is the only writer of the prepared
+  region: it takes the 1,312-byte compact key from the instruction, derives the vault address from
+  `sha256(ML-DSA-44 key || wallet key)`, and calls `prepare_into` itself, writing all 20 polynomials in one
+  instruction. `grow_vault` only creates and resizes the account; it writes no key material, and no instruction takes
+  prepared bytes from the caller. So a vault is either unlocked, with the state byte 0 and Execute refusing, or locked
+  with a prepared key the program wrote from a key the address commits to. The partly written state the finding needs
+  can not be reached, and after a close and remake `resize` zero-fills before `lock_vault` writes again. The rest of
+  the PR does not reach the deployed program either: the arithmetic changes are `wrapping_*` forms, which compile to
+  the same code in a release build (this program sets no `overflow-checks`, and the SBF build fails when they are on,
+  [#10](https://github.com/blueshift-gg/solana-ml-dsa/issues/10)), and the TurboSHAKE fix is in the npm package, while
+  the program verifies with Rust SHAKE (`VerifyingKey::<false>`). With the upgrade authority revoked the program can
+  never take a fixed crate, so this note records why it does not need one.
 - **Not covered here:** Solana itself (Ed25519 transactions, BLS consensus), the `solana-ml-dsa` crate's own
-  correctness, and key handling on the owner's side.
+  correctness beyond the note above, and key handling on the owner's side.
