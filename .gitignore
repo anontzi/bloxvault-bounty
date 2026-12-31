@@ -5,3 +5,6 @@ program/target/
 *.key
 .env
 tests/attacker/target/
+
+# Transfer Hook test fixture build artifacts
+tests/transfer-hook/target/

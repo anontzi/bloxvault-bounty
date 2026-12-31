@@ -144,8 +144,14 @@ export function createVaultIxs({ program, payer, bump, vault, mldsaPublicKey, wa
  * An order that burns needs `burnAccounts` = { vaultToken, tokenProgram } (the vault's token account for the burn token;
  * the mint is read from the order). A close that leaves some of the token also needs `destinationToken`.
  */
-export function executeIx({ program, executor, vault, destination, order, signature, burnAccounts = null, destinationToken = null }) {
+export function executeIx({
+  program, executor, vault, destination, order, signature,
+  burnAccounts = null, destinationToken = null, transferHookAccounts = [],
+}) {
   if (order.length !== ORDER_LEN || signature.length !== SIGNATURE_LEN) throw new Error('bad order or signature length')
+  if (!Array.isArray(transferHookAccounts) || transferHookAccounts.length > 12) {
+    throw new Error('transferHookAccounts must be an array of at most 12 accounts')
+  }
   const data = new Uint8Array(1 + ORDER_LEN + SIGNATURE_LEN)
   data[0] = 2
   data.set(order, 1)
@@ -163,17 +169,25 @@ export function executeIx({ program, executor, vault, destination, order, signat
         { address: burnAccounts.tokenProgram ?? TOKEN_PROGRAM, role: AccountRole.READONLY },
       ] : []),
       ...(destinationToken ? [{ address: destinationToken, role: AccountRole.WRITABLE }] : []),
+      ...transferHookAccounts,
     ],
     data,
   }
 }
 
 /** Both instructions an order needs, in order: the wallet signature check, then Execute. */
-export function executeIxs({ program, executor, order, mldsaSignature, walletPublicKey, walletSignature, burnAccounts = null, destinationToken = null }) {
+export function executeIxs({
+  program, executor, order, mldsaSignature, walletPublicKey, walletSignature,
+  burnAccounts = null, destinationToken = null, transferHookAccounts = [],
+}) {
   const o = decodeOrder(order)
   return [
     ed25519Ix({ walletPublicKey, walletSignature, message: walletMessage(order) }),
-    executeIx({ program, executor, vault: o.vault, destination: o.destination, order, signature: mldsaSignature, burnAccounts, destinationToken }),
+    executeIx({
+      program, executor, vault: o.vault, destination: o.destination,
+      order, signature: mldsaSignature, burnAccounts, destinationToken,
+      transferHookAccounts,
+    }),
   ]
 }
 

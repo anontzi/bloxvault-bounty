@@ -43,20 +43,22 @@
 #![no_std]
 
 use pinocchio::{
+    ProgramResult,
     account_info::AccountInfo,
-    cpi::invoke_signed,
+    cpi::{invoke_signed, invoke_signed_with_bounds},
     instruction::{AccountMeta, Instruction, Seed, Signer},
     log::sol_log,
     no_allocator, nostd_panic_handler, program_entrypoint,
     program_error::ProgramError,
-    pubkey::{create_program_address, Pubkey},
-    sysvars::{clock::Clock, instructions::Instructions, rent::Rent, Sysvar},
-    ProgramResult,
+    pubkey::{Pubkey, create_program_address, try_find_program_address},
+    sysvars::{Sysvar, clock::Clock, instructions::Instructions, rent::Rent},
 };
 use pinocchio_system::instructions::{Allocate, Assign, CreateAccount, Transfer};
-use solana_ml_dsa::ml_dsa_44::{PreparedVerifyingKey, Signature, VerifyingKey, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use solana_ml_dsa::ml_dsa_44::{
+    PUBLIC_KEY_LEN, PreparedVerifyingKey, SIGNATURE_LEN, Signature, VerifyingKey,
+};
 
-program_entrypoint!(process, 8);
+program_entrypoint!(process, 20);
 
 // Read by explorers and by `solana-verify`.
 solana_security_txt::security_txt! {
@@ -91,9 +93,12 @@ const CLOSED: u8 = 2;
 /// The text the owner wallet signs: this prefix, then the order's sha256 in lowercase hex.
 pub const WALLET_PREFIX: &[u8; 19] = b"BloxVault v2 order ";
 pub const WALLET_MESSAGE_LEN: usize = 19 + 64;
-const TOKEN_PROGRAM: Pubkey = pinocchio_pubkey::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-const TOKEN_2022_PROGRAM: Pubkey = pinocchio_pubkey::pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
-const ED25519_PROGRAM: Pubkey = pinocchio_pubkey::pubkey!("Ed25519SigVerify111111111111111111111111111");
+const TOKEN_PROGRAM: Pubkey =
+    pinocchio_pubkey::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const TOKEN_2022_PROGRAM: Pubkey =
+    pinocchio_pubkey::pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+const ED25519_PROGRAM: Pubkey =
+    pinocchio_pubkey::pubkey!("Ed25519SigVerify111111111111111111111111111");
 
 const PREPARED: usize = PreparedVerifyingKey::<false>::BYTE_LEN;
 /// Vault data: prepared ML-DSA-44 key | owner wallet | sha256(ML-DSA-44 key | wallet) | state (1 = ready) | bump
@@ -148,7 +153,9 @@ fn process(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
 const GROW_STEP: usize = 10_240;
 
 fn grow_vault(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    let [payer, vault, _system, ..] = accounts else { return Err(Fail::BadAccounts.into()) };
+    let [payer, vault, _system, ..] = accounts else {
+        return Err(Fail::BadAccounts.into());
+    };
     if data.len() != 1 + 32 || !payer.is_signer() || !vault.is_writable() {
         return Err(Fail::BadInstruction.into());
     }
@@ -161,11 +168,26 @@ fn grow_vault(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Pro
     let size = if !vault.is_owned_by(program_id) {
         if vault.lamports() == 0 {
             let rent = Rent::get()?.minimum_balance(GROW_STEP);
-            CreateAccount { from: payer, to: vault, lamports: rent, space: GROW_STEP as u64, owner: program_id }.invoke_signed(&signer)?;
+            CreateAccount {
+                from: payer,
+                to: vault,
+                lamports: rent,
+                space: GROW_STEP as u64,
+                owner: program_id,
+            }
+            .invoke_signed(&signer)?;
         } else {
             // Someone sent SOL here before the vault was made: keep it and take the account.
-            Allocate { account: vault, space: GROW_STEP as u64 }.invoke_signed(&signer)?;
-            Assign { account: vault, owner: program_id }.invoke_signed(&signer)?;
+            Allocate {
+                account: vault,
+                space: GROW_STEP as u64,
+            }
+            .invoke_signed(&signer)?;
+            Assign {
+                account: vault,
+                owner: program_id,
+            }
+            .invoke_signed(&signer)?;
         }
         GROW_STEP
     } else {
@@ -177,15 +199,24 @@ fn grow_vault(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Pro
         vault.resize(next)?;
         next
     };
-    let short = Rent::get()?.minimum_balance(size).saturating_sub(vault.lamports());
+    let short = Rent::get()?
+        .minimum_balance(size)
+        .saturating_sub(vault.lamports());
     if short > 0 {
-        Transfer { from: payer, to: vault, lamports: short }.invoke()?;
+        Transfer {
+            from: payer,
+            to: vault,
+            lamports: short,
+        }
+        .invoke()?;
     }
     Ok(())
 }
 
 fn lock_vault(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    let [payer, vault, ..] = accounts else { return Err(Fail::BadAccounts.into()) };
+    let [payer, vault, ..] = accounts else {
+        return Err(Fail::BadAccounts.into());
+    };
     if data.len() != 1 + PUBLIC_KEY_LEN + 32 || !payer.is_signer() || !vault.is_writable() {
         return Err(Fail::BadInstruction.into());
     }
@@ -201,9 +232,15 @@ fn lock_vault(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Pro
         return Err(Fail::VaultExists.into());
     }
     // A vault made again after a close carries on its order numbers.
-    let next = if bytes[0] == CLOSED { u64_at(&bytes, 8) } else { 0 };
-    let key = VerifyingKey::<false>::ref_from_bytes(&keys[..PUBLIC_KEY_LEN]).map_err(|_| Fail::BadInstruction)?;
-    let prepared = PreparedVerifyingKey::<false>::mut_from_bytes(&mut bytes[..PREPARED]).map_err(|_| Fail::NotAVault)?;
+    let next = if bytes[0] == CLOSED {
+        u64_at(&bytes, 8)
+    } else {
+        0
+    };
+    let key = VerifyingKey::<false>::ref_from_bytes(&keys[..PUBLIC_KEY_LEN])
+        .map_err(|_| Fail::BadInstruction)?;
+    let prepared = PreparedVerifyingKey::<false>::mut_from_bytes(&mut bytes[..PREPARED])
+        .map_err(|_| Fail::NotAVault)?;
     key.prepare_into(prepared);
     bytes[OWNER..OWNER + 32].copy_from_slice(&keys[PUBLIC_KEY_LEN..]);
     bytes[HASH..HASH + 32].copy_from_slice(&hash);
@@ -215,7 +252,8 @@ fn lock_vault(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Pro
 }
 
 fn check_address(program_id: &Pubkey, vault: &AccountInfo, hash: &[u8], bump: u8) -> ProgramResult {
-    let address = create_program_address(&[b"vault2", hash, &[bump]], program_id).map_err(|_| Fail::WrongVaultAddress)?;
+    let address = create_program_address(&[b"vault2", hash, &[bump]], program_id)
+        .map_err(|_| Fail::WrongVaultAddress)?;
     if &address != vault.key() {
         return Err(Fail::WrongVaultAddress.into());
     }
@@ -223,11 +261,17 @@ fn check_address(program_id: &Pubkey, vault: &AccountInfo, hash: &[u8], bump: u8
 }
 
 fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    let [executor, vault, destination, sysvar_ix, rest @ ..] = accounts else { return Err(Fail::BadAccounts.into()) };
+    let [executor, vault, destination, sysvar_ix, rest @ ..] = accounts else {
+        return Err(Fail::BadAccounts.into());
+    };
     if data.len() != ORDER_LEN + SIGNATURE_LEN {
         return Err(Fail::BadInstruction.into());
     }
-    if !executor.is_signer() || !executor.is_writable() || !vault.is_writable() || !destination.is_writable() {
+    if !executor.is_signer()
+        || !executor.is_writable()
+        || !vault.is_writable()
+        || !destination.is_writable()
+    {
         return Err(Fail::BadAccounts.into());
     }
     let order = &data[..ORDER_LEN];
@@ -287,9 +331,12 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         // Signature 1: the owner wallet, checked by Solana's Ed25519 program in the instruction just before this one.
         wallet_signed(sysvar_ix, &bytes[OWNER..OWNER + 32], order)?;
         // Signature 2: the ML-DSA-44 key, checked here.
-        let prepared = PreparedVerifyingKey::<false>::ref_from_bytes(&bytes[..PREPARED]).map_err(|_| Fail::NotAVault)?;
+        let prepared = PreparedVerifyingKey::<false>::ref_from_bytes(&bytes[..PREPARED])
+            .map_err(|_| Fail::NotAVault)?;
         let signature = Signature::ref_from_bytes(signature).map_err(|_| Fail::BadInstruction)?;
-        prepared.verify(order, signature).map_err(|_| Fail::BadSignature)?;
+        prepared
+            .verify(order, signature)
+            .map_err(|_| Fail::BadSignature)?;
         hash.copy_from_slice(&bytes[HASH..HASH + 32]);
         bump = bytes[BUMP];
         // Used up: the same order can never run again.
@@ -299,10 +346,16 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
 
     // The token burn first (it needs the vault's seeds to sign), then the SOL.
     let bump_b = [bump];
-    let seeds = [Seed::from(b"vault2"), Seed::from(&hash), Seed::from(&bump_b)];
+    let seeds = [
+        Seed::from(b"vault2"),
+        Seed::from(&hash),
+        Seed::from(&bump_b),
+    ];
     let signer = [Signer::from(&seeds)];
     if burn > 0 {
-        let [vault_token, mint, token_program, more @ ..] = rest else { return Err(Fail::BadTokenAccounts.into()) };
+        let [vault_token, mint, token_program, more @ ..] = rest else {
+            return Err(Fail::BadTokenAccounts.into());
+        };
         let tp = token_program.key();
         if (*tp != TOKEN_PROGRAM && *tp != TOKEN_2022_PROGRAM) || mint.key().as_ref() != burn_mint {
             return Err(Fail::BadTokenAccounts.into());
@@ -319,8 +372,25 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
             if left > 0 {
                 let dest_token = more.first().ok_or(Fail::BadTokenAccounts)?;
                 token_account(dest_token, tp, mint.key(), destination.key())?;
-                let decimals = mint.try_borrow_data()?.get(44).copied().ok_or(Fail::BadTokenAccounts)?;
-                token_transfer(token_program, vault_token, mint, dest_token, vault, left, decimals, &signer)?;
+                let decimals = mint
+                    .try_borrow_data()?
+                    .get(44)
+                    .copied()
+                    .ok_or(Fail::BadTokenAccounts)?;
+                // Remaining accounts after destinationToken follow the Token-2022
+                // Transfer Hook resolver order: resolved extras, hook program, validation PDA.
+                let hook_accounts = &more[1..];
+                token_transfer(
+                    token_program,
+                    vault_token,
+                    mint,
+                    dest_token,
+                    vault,
+                    left,
+                    decimals,
+                    &signer,
+                    hook_accounts,
+                )?;
             }
             token_close(token_program, vault_token, executor, vault, &signer)?;
         }
@@ -344,9 +414,11 @@ fn execute(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Progra
         let mut bytes = vault.try_borrow_mut_data()?;
         bytes[0] = CLOSED;
         bytes[1..8].fill(0);
-        bytes[8..16].copy_from_slice(&(number + 1).to_le_bytes());   // number + 1 was checked above
+        bytes[8..16].copy_from_slice(&(number + 1).to_le_bytes()); // number + 1 was checked above
     }
-    let out = vault.lamports().saturating_sub(rent.minimum_balance(CLOSED_LEN));
+    let out = vault
+        .lamports()
+        .saturating_sub(rent.minimum_balance(CLOSED_LEN));
     if out < fee {
         return Err(Fail::NotEnoughFunds.into());
     }
@@ -367,7 +439,9 @@ fn wallet_signed(sysvar_ix: &AccountInfo, owner: &[u8], order: &[u8]) -> Program
     if current == 0 {
         return Err(Fail::NoWalletSignature.into());
     }
-    let ix = ixs.load_instruction_at(current as usize - 1).map_err(|_| Fail::NoWalletSignature)?;
+    let ix = ixs
+        .load_instruction_at(current as usize - 1)
+        .map_err(|_| Fail::NoWalletSignature)?;
     if ix.get_program_id() != &ED25519_PROGRAM {
         return Err(Fail::NoWalletSignature.into());
     }
@@ -380,11 +454,14 @@ fn wallet_signed(sysvar_ix: &AccountInfo, owner: &[u8], order: &[u8]) -> Program
     let at = |i: usize| u16::from_le_bytes([d[2 + 2 * i], d[3 + 2 * i]]);
     let (key_at, msg_at, msg_len) = (at(2) as usize, at(4) as usize, at(5) as usize);
     // u16::MAX: the signature, key and text are in this same Ed25519 instruction, not borrowed from another one.
-    if at(1) != u16::MAX || at(3) != u16::MAX || at(6) != u16::MAX || msg_len != WALLET_MESSAGE_LEN {
+    if at(1) != u16::MAX || at(3) != u16::MAX || at(6) != u16::MAX || msg_len != WALLET_MESSAGE_LEN
+    {
         return Err(Fail::NoWalletSignature.into());
     }
     let key = d.get(key_at..key_at + 32).ok_or(Fail::NoWalletSignature)?;
-    let msg = d.get(msg_at..msg_at + WALLET_MESSAGE_LEN).ok_or(Fail::NoWalletSignature)?;
+    let msg = d
+        .get(msg_at..msg_at + WALLET_MESSAGE_LEN)
+        .ok_or(Fail::NoWalletSignature)?;
     if key != owner {
         return Err(Fail::NoWalletSignature.into());
     }
@@ -404,7 +481,12 @@ fn wallet_signed(sysvar_ix: &AccountInfo, owner: &[u8], order: &[u8]) -> Program
 }
 
 /// Checks a token account (owned by the token program, for this mint and owner) and returns its balance.
-fn token_account(acc: &AccountInfo, token_program: &Pubkey, mint: &Pubkey, owner: &Pubkey) -> Result<u64, ProgramError> {
+fn token_account(
+    acc: &AccountInfo,
+    token_program: &Pubkey,
+    mint: &Pubkey,
+    owner: &Pubkey,
+) -> Result<u64, ProgramError> {
     if !acc.is_owned_by(token_program) || !acc.is_writable() {
         return Err(Fail::BadTokenAccounts.into());
     }
@@ -415,28 +497,229 @@ fn token_account(acc: &AccountInfo, token_program: &Pubkey, mint: &Pubkey, owner
     Ok(u64_at(&d, 64))
 }
 
-fn token_burn(tp: &AccountInfo, account: &AccountInfo, mint: &AccountInfo, authority: &AccountInfo, amount: u64, signer: &[Signer]) -> ProgramResult {
+fn token_burn(
+    tp: &AccountInfo,
+    account: &AccountInfo,
+    mint: &AccountInfo,
+    authority: &AccountInfo,
+    amount: u64,
+    signer: &[Signer],
+) -> ProgramResult {
     let mut data = [0u8; 9];
     data[0] = 8; // Burn
     data[1..9].copy_from_slice(&amount.to_le_bytes());
-    let metas = [AccountMeta::writable(account.key()), AccountMeta::writable(mint.key()), AccountMeta::readonly_signer(authority.key())];
-    invoke_signed(&Instruction { program_id: tp.key(), data: &data, accounts: &metas }, &[account, mint, authority], signer)
+    let metas = [
+        AccountMeta::writable(account.key()),
+        AccountMeta::writable(mint.key()),
+        AccountMeta::readonly_signer(authority.key()),
+    ];
+    invoke_signed(
+        &Instruction {
+            program_id: tp.key(),
+            data: &data,
+            accounts: &metas,
+        },
+        &[account, mint, authority],
+        signer,
+    )
+}
+
+/// Returns the configured Transfer Hook program ID from a Token-2022 mint.
+///
+/// A mint with extensions is padded to 165 bytes. AccountType::Mint is
+/// stored at offset 165, and TLV extension records begin at offset 166.
+fn transfer_hook_program(mint: &AccountInfo) -> Result<Option<Pubkey>, ProgramError> {
+    let data = mint.try_borrow_data()?;
+
+    if data.len() < 82 {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+
+    // A mint without extensions has only its 82-byte base layout.
+    if data.len() == 82 {
+        return Ok(None);
+    }
+
+    // Token-2022 pads the mint base layout to 165 bytes before AccountType.
+    // AccountType::Mint is at offset 165 and TLV data starts at offset 166.
+    if data.len() < 166 || data[165] != 1 {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+    // Token-2022 requires the mint padding bytes to be zero.
+    if data[82..165].iter().any(|byte| *byte != 0) {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+
+    let mut offset = 166usize;
+    let mut hook_program: Option<Pubkey> = None;
+
+    while offset < data.len() {
+        // An uninitialized TLV type marks the end of extensions.
+        if data[offset] == 0 && data.get(offset + 1).copied().unwrap_or(0) == 0 {
+            break;
+        }
+
+        let header_end = offset.checked_add(4).ok_or(Fail::BadTokenAccounts)?;
+
+        if header_end > data.len() {
+            return Err(Fail::BadTokenAccounts.into());
+        }
+
+        let extension_type = u16::from_le_bytes([data[offset], data[offset + 1]]);
+        let extension_len = u16::from_le_bytes([data[offset + 2], data[offset + 3]]) as usize;
+
+        let end = header_end
+            .checked_add(extension_len)
+            .ok_or(Fail::BadTokenAccounts)?;
+
+        if end > data.len() {
+            return Err(Fail::BadTokenAccounts.into());
+        }
+
+        // ExtensionType::TransferHook = 14.
+        if extension_type == 14 {
+            if extension_len != 64 || hook_program.is_some() {
+                return Err(Fail::BadTokenAccounts.into());
+            }
+
+            let program_bytes = &data[header_end + 32..end];
+
+            // A zero program ID means the Hook is not configured.
+            if program_bytes.iter().any(|byte| *byte != 0) {
+                let mut key = [0u8; 32];
+                key.copy_from_slice(program_bytes);
+                hook_program = Some(key);
+            }
+        }
+
+        offset = end;
+    }
+
+    Ok(hook_program)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn token_transfer(tp: &AccountInfo, from: &AccountInfo, mint: &AccountInfo, to: &AccountInfo, authority: &AccountInfo, amount: u64, decimals: u8, signer: &[Signer]) -> ProgramResult {
+fn token_transfer(
+    tp: &AccountInfo,
+    from: &AccountInfo,
+    mint: &AccountInfo,
+    to: &AccountInfo,
+    authority: &AccountInfo,
+    amount: u64,
+    decimals: u8,
+    signer: &[Signer],
+    hook_accounts: &[AccountInfo],
+) -> ProgramResult {
+    // Four standard TransferChecked accounts plus at most twelve Hook accounts.
+    // The twelve-account cap includes the hook program and validation PDA.
+    const MAX_HOOK_ACCOUNTS: usize = 12;
+    const MAX_CPI_ACCOUNTS: usize = 4 + MAX_HOOK_ACCOUNTS;
+
+    if hook_accounts.len() > MAX_HOOK_ACCOUNTS {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+
+    if *tp.key() == TOKEN_PROGRAM {
+        if !hook_accounts.is_empty() {
+            return Err(Fail::BadTokenAccounts.into());
+        }
+    } else if *tp.key() == TOKEN_2022_PROGRAM {
+        let configured_hook = transfer_hook_program(mint)?;
+
+        match configured_hook {
+            None => {
+                if !hook_accounts.is_empty() {
+                    return Err(Fail::BadTokenAccounts.into());
+                }
+            }
+            Some(expected_program) => {
+                if hook_accounts.len() < 2 {
+                    return Err(Fail::BadTokenAccounts.into());
+                }
+
+                let hook_program = &hook_accounts[hook_accounts.len() - 2];
+                let validation_state = &hook_accounts[hook_accounts.len() - 1];
+
+                if hook_program.key() != &expected_program
+                    || !hook_program.executable()
+                    || validation_state.owner() != hook_program.key()
+                {
+                    return Err(Fail::BadTokenAccounts.into());
+                }
+
+                let mint_key = mint.key();
+                let (expected_validation, _) = try_find_program_address(
+                    &[b"extra-account-metas", mint_key.as_ref()],
+                    hook_program.key(),
+                )
+                .ok_or(Fail::BadTokenAccounts)?;
+
+                if validation_state.key() != &expected_validation {
+                    return Err(Fail::BadTokenAccounts.into());
+                }
+            }
+        }
+    } else {
+        return Err(Fail::BadTokenAccounts.into());
+    }
+
     let mut data = [0u8; 10];
     data[0] = 12; // TransferChecked
     data[1..9].copy_from_slice(&amount.to_le_bytes());
     data[9] = decimals;
-    let metas = [AccountMeta::writable(from.key()), AccountMeta::readonly(mint.key()), AccountMeta::writable(to.key()), AccountMeta::readonly_signer(authority.key())];
-    invoke_signed(&Instruction { program_id: tp.key(), data: &data, accounts: &metas }, &[from, mint, to, authority], signer)
+
+    // Build fixed-capacity CPI buffers without heap allocation.
+    // Preserve each supplied account's signer/writable privileges and order.
+    let mut metas: [AccountMeta; MAX_CPI_ACCOUNTS] =
+        core::array::from_fn(|_| AccountMeta::readonly(from.key()));
+    metas[0] = AccountMeta::writable(from.key());
+    metas[1] = AccountMeta::readonly(mint.key());
+    metas[2] = AccountMeta::writable(to.key());
+    metas[3] = AccountMeta::readonly_signer(authority.key());
+
+    let mut infos: [&AccountInfo; MAX_CPI_ACCOUNTS] = core::array::from_fn(|_| from);
+    infos[0] = from;
+    infos[1] = mint;
+    infos[2] = to;
+    infos[3] = authority;
+
+    for (index, account) in hook_accounts.iter().enumerate() {
+        metas[index + 4] = AccountMeta::from(account);
+        infos[index + 4] = account;
+    }
+
+    let account_count = 4 + hook_accounts.len();
+    let instruction = Instruction {
+        program_id: tp.key(),
+        data: &data,
+        accounts: &metas[..account_count],
+    };
+
+    invoke_signed_with_bounds::<MAX_CPI_ACCOUNTS>(&instruction, &infos[..account_count], signer)
 }
 
-fn token_close(tp: &AccountInfo, account: &AccountInfo, to: &AccountInfo, authority: &AccountInfo, signer: &[Signer]) -> ProgramResult {
+fn token_close(
+    tp: &AccountInfo,
+    account: &AccountInfo,
+    to: &AccountInfo,
+    authority: &AccountInfo,
+    signer: &[Signer],
+) -> ProgramResult {
     let data = [9u8]; // CloseAccount
-    let metas = [AccountMeta::writable(account.key()), AccountMeta::writable(to.key()), AccountMeta::readonly_signer(authority.key())];
-    invoke_signed(&Instruction { program_id: tp.key(), data: &data, accounts: &metas }, &[account, to, authority], signer)
+    let metas = [
+        AccountMeta::writable(account.key()),
+        AccountMeta::writable(to.key()),
+        AccountMeta::readonly_signer(authority.key()),
+    ];
+    invoke_signed(
+        &Instruction {
+            program_id: tp.key(),
+            data: &data,
+            accounts: &metas,
+        },
+        &[account, to, authority],
+        signer,
+    )
 }
 
 fn u64_at(b: &[u8], at: usize) -> u64 {
