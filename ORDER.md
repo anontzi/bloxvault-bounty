@@ -74,3 +74,7 @@ refuses the order if the vault holds less than the amount. The burn runs before 
 and the order number is not used. A close burns first, sends the rest of the token to the destination's own token account
 (the executor passes it), then closes the vault's token account, and its rent goes to the executor. The program does not
 decide which token or how much: the app that builds the order does, the same as in Vault v1.
+
+Token-2022 mints using extensions such as `TransferFeeConfig` (with withheld fees in the vault token account),
+`TransferHook` (no extra hook accounts are forwarded), or `NonTransferable` — as well as frozen token accounts — can
+cause the burn, transfer, or close CPI to fail on an otherwise valid signed order.
